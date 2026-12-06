@@ -55,14 +55,14 @@ The verdicts here are my suggestions, not decisions.
 
 | # | Feature | Engine | Verdict | POC | Native Mac note |
 |---|---|---|---|---|---|
-| 4.1 | Unified diff with syntax colours | app (kit) | Core | Rust only | **The main risk.** AppKit table |
+| 4.1 | Unified diff with syntax colours | app (kit) | Built | Rust only | AppKit table. Rust, Swift, Go, Python, JS/JSX, TS/TSX, TOML, JSON, YAML, Markdown (its block grammar: headings, code, links; not inline emphasis), Bash by extension, files coloured on every core. Checked: a Rust test per language; bigclone's 36k rows parse in 72 ms cold, 58 ms warm (237 ms before, Rust only) |
 | 4.2 | Side by side | app (kit) | Later | | |
 | 4.3 | File list in folders; Viewed, folded and counted | core, app | Built | list only | Sections by folder, a Viewed checkbox (⌥⌘V), folded in the diff, "n of N viewed". Checked: `viewed`, `expect-viewed`, undo; Rust tests on fingerprints |
 | 4.4 | Whole files around a change, from a local clone | core | Later | | |
-| 4.5 | Hide whitespace | core | Later | | |
+| 4.5 | Hide whitespace | core | Built | | View › Hide Whitespace (⌃⌘W) parses the patch already read again through `ignore_whitespace`; notes and Viewed stay on the patch as it is. Checked: `hide-whitespace`, `expect-diff-rows`; Rust test |
 | 4.6 | What's new since you last looked (⇧S) | core | Later | | |
-| 4.7 | Selecting and copying text across lines | app (kit) | Core | whole lines | Needs TextKit 2, or custom selection |
-| 4.8 | Change-to-change keys | app | Later | | |
+| 4.7 | Selecting and copying text across lines | app (kit) | Built | whole lines | Custom selection over the table: drag, double and triple click, Shift to extend, within one file; ⌘C copies the text as written (tabs kept), ⌘A the file. Checked: `diff-drag`, `diff-click`, `diff-copy`, `expect-copied` on a private pasteboard |
+| 4.8 | Change-to-change keys | app | Built | | View › Next/Previous Change (⌃⌘↓↑) and File (⌃⌥⌘↓↑), j/k and ⇧J/⇧K in the diff. Checked: `diff-move`, the keys, `expect-diff-at` |
 
 ## 5. Notes and reviewing
 

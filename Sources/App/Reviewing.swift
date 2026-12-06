@@ -432,7 +432,7 @@ func folder(of path: String) -> String {
 }
 
 extension Engine {
-    @concurrent func parse(_ patch: String) async -> [DiffFile] { parsePatch(patch: patch) }
+    @concurrent func parse(_ patch: String) async -> [DiffFile] { parseDiff(patch) }
 
     @concurrent func pullDiff(_ key: String) async throws -> String { try core.pullDiff(key: key) }
 

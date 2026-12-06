@@ -197,7 +197,7 @@ enum AppCommands {
         // Only a closed one: a merged one can't be reopened, and an open one needn't be.
         forge("forge.reopen", "Reopen", section: 3, action: .reopen, isEnabled: { $0.state == .closed }),
         AppCommand(id: "checks.again", name: "Check Again", place: MenuPlace(spot: .pullRequest),
-                   keywords: ["ci", "status", "reload"], isEnabled: { $0.showsChecks }) { context in
+                   keywords: ["ci", "status", "reload"], isEnabled: { $0.showsChecks && !$0.model.checks.loading }) { context in
             if let pull = context.model.pull { Task { await context.model.loadChecks(pull) } }
         },
         AppCommand(id: "checks.log", name: "Read Check’s Log", place: MenuPlace(spot: .pullRequest),

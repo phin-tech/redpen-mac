@@ -9,37 +9,14 @@ struct RootView: View {
             Sidebar(model: model)
                 .navigationSplitViewColumnWidth(min: 180, ideal: 210, max: 300)
         } content: {
-            Group {
-                if case .local = model.destination {
-                    FileList(model: model)
-                } else if model.loaded || model.error != nil {
-                    QueueList(model: model)
-                } else {
-                    // The list is made once there are rows, so it measures them at its real width; rows that arrive
-                    // in a list made empty keep one line's height.
-                    ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
-            }
-            .navigationSplitViewColumnWidth(min: 280, ideal: 360, max: 520)
+            QueueColumn(model: model)
         } detail: {
-            if case .local = model.destination {
-                ChangesDetail(model: model)
-            } else {
-                Group {
-                    if let pull = model.pull {
-                        PullView(model: model, pull: pull)
-                    } else {
-                        ContentUnavailableView(
-                            "No Pull Request Selected", systemImage: "arrow.triangle.pull",
-                            description: Text("Choose one from the list."))
-                    }
-                }
-                .inspector(isPresented: Bindable(model.agent).shown) {
-                    AgentPanel(model: model).inspectorColumnWidth(min: 300, ideal: 380, max: 600)
-                }
-            }
+            DetailColumn(model: model)
         }
-        .toolbar { FetchStatus(model: model) }
+        .toolbar {
+            FetchStatus(model: model)
+            PullToolbar(model: model)
+        }
         .listsSheets(model)
         .triageSheets(model)
         .task { await model.reload() }
@@ -47,6 +24,53 @@ struct RootView: View {
         .onChange(of: undoManager) { _, manager in model.undoManager = manager }
         .task(id: model.destination) {
             if case .local(let folder) = model.destination { await model.loadChanges(folder) }
+        }
+    }
+}
+
+// The columns are views of their own, so what they read (the selection, the lists) draws them again and not the
+// window's root, whose toolbar SwiftUI would build again with it.
+
+/// The middle column: the queue's lists, or Local Changes' files.
+struct QueueColumn: View {
+    let model: AppModel
+
+    var body: some View {
+        Group {
+            if case .local = model.destination {
+                FileList(model: model)
+            } else if model.loaded || model.error != nil {
+                QueueList(model: model)
+            } else {
+                // The list is made once there are rows, so it measures them at its real width; rows that arrive
+                // in a list made empty keep one line's height.
+                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .navigationSplitViewColumnWidth(min: 280, ideal: 360, max: 520)
+    }
+}
+
+/// The pull request, or Local Changes, with the Agent panel beside it.
+struct DetailColumn: View {
+    let model: AppModel
+
+    var body: some View {
+        if case .local = model.destination {
+            ChangesDetail(model: model)
+        } else {
+            Group {
+                if let pull = model.pull {
+                    PullView(model: model, pull: pull)
+                } else {
+                    ContentUnavailableView(
+                        "No Pull Request Selected", systemImage: "arrow.triangle.pull",
+                        description: Text("Choose one from the list."))
+                }
+            }
+            .inspector(isPresented: Bindable(model.agent).shown) {
+                AgentPanel(model: model).inspectorColumnWidth(min: 300, ideal: 380, max: 600)
+            }
         }
     }
 }
@@ -269,15 +293,18 @@ struct PullDetail: View {
             .padding(24)
         }
         .background(Color(nsColor: .textBackgroundColor))
-        .toolbar {
-            ToolbarItemGroup {
-                CommandButton(id: "pull.open-browser", model: model)
-                if let url = URL(string: pull.url) {
-                    ShareLink(item: url, subject: Text(pull.title))
-                }
-            }
-        }
         .task(id: pull.key) { said = await model.conversation(pull) }
+    }
+}
+
+/// Shares the selected pull request's address. It reads the selection itself, so the toolbar keeps one item.
+struct PullShareLink: View {
+    let model: AppModel
+
+    var body: some View {
+        let pull = model.pull
+        ShareLink(item: pull.flatMap { URL(string: $0.url) } ?? URL(filePath: "/"), subject: Text(pull?.title ?? ""))
+            .disabled(pull == nil)
     }
 }
 

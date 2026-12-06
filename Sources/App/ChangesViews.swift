@@ -127,6 +127,63 @@ extension AppModel {
     }
 }
 
+/// The pull request's part of the window's toolbar. It's declared once, on the window, and each item watches the model
+/// itself: SwiftUI builds a toolbar again, and tiles it, each time the view declaring it is drawn again, which in
+/// `PullView` was at every selection and switch, and most of what they cost.
+struct PullToolbar: ToolbarContent {
+    let model: AppModel
+
+    var body: some ToolbarContent {
+        ToolbarItem(placement: .principal) { PullShowingPicker(model: model) }
+        ToolbarItemGroup {
+            PullToolbarItem(model: model) {
+                // The same items whatever's shown, each dimmed by its command when it doesn't apply.
+                CommandButton(id: "changes.review", model: model, symbol: "text.badge.checkmark")
+                    .help("Post your review, with the notes added to it (⌘Return)")
+                CommandButton(id: "checks.again", model: model, symbol: "arrow.clockwise")
+                    .help("Ask the Forge for the checks again")
+                CommandButton(id: "pull.open-browser", model: model)
+                PullShareLink(model: model)
+            }
+        }
+    }
+}
+
+extension Destination {
+    var isLocal: Bool {
+        if case .local = self { true } else { false }
+    }
+}
+
+/// Shows its content while a pull request is shown, and nothing in Local Changes or with none selected.
+private struct PullToolbarItem<Content: View>: View {
+    let model: AppModel
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        if model.destination?.isLocal == true || model.pull == nil {
+            EmptyView()
+        } else {
+            content
+        }
+    }
+}
+
+/// The segmented switch between the description, the changes and the checks.
+private struct PullShowingPicker: View {
+    @Bindable var model: AppModel
+
+    var body: some View {
+        PullToolbarItem(model: model) {
+            Picker("Show", selection: $model.reviewing.showing) {
+                ForEach(PullShowing.allCases, id: \.self) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .help("Show the description (⇧⌘1), the changes (⇧⌘2) or the checks (⌥⌘K)")
+        }
+    }
+}
+
 /// A pull request: its description, or its changes, as the toolbar's switch says.
 struct PullView: View {
     @Bindable var model: AppModel
@@ -138,15 +195,6 @@ struct PullView: View {
             case .description: PullDetail(model: model, pull: pull)
             case .changes: PullChanges(model: model, pull: pull)
             case .checks: ChecksView(model: model, pull: pull)
-            }
-        }
-        .toolbar {
-            ToolbarItem(placement: .principal) {
-                Picker("Show", selection: $model.reviewing.showing) {
-                    ForEach(PullShowing.allCases, id: \.self) { Text($0.title).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .help("Show the description (⇧⌘1), the changes (⇧⌘2) or the checks (⌥⌘K)")
             }
         }
         .onChange(of: model.reviewing.showing, initial: true) { _, showing in
@@ -187,12 +235,6 @@ struct PullChanges: View {
             } else {
                 ContentUnavailableView("Couldn’t Read the Changes", systemImage: "exclamationmark.triangle",
                                        description: Text(model.error ?? ""))
-            }
-        }
-        .toolbar {
-            ToolbarItem {
-                CommandButton(id: "changes.review", model: model, symbol: "text.badge.checkmark")
-                    .help("Post your review, with the notes added to it (⌘Return)")
             }
         }
         .sheet(isPresented: $model.reviewing.composingReview) {

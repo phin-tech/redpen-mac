@@ -16,6 +16,8 @@ extension Driver.Probe {
             switch what {
             case "select": model.selectedPull = keys[index % keys.count]
             case "show": model.reviewing.showing = index.isMultiple(of: 2) ? .changes : .description
+            case "nothing": break
+            case "checks": model.reviewing.showing = index.isMultiple(of: 2) ? .checks : .description
             case "resize":
                 // As a live resize steps: a few points wider or narrower each frame.
                 var frame = window.frame

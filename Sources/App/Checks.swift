@@ -176,13 +176,6 @@ struct ChecksView: View {
                                        description: Text("Nothing has checked this pull request’s head commit."))
             }
         }
-        .toolbar {
-            ToolbarItem {
-                Button("Check Again", systemImage: "arrow.clockwise") { AppCommands.run("checks.again", model) }
-                    .help("Ask the Forge for the checks again")
-                    .disabled(state.loading)
-            }
-        }
         .task(id: ChecksLoad(key: pull.key, fixture: state.fixture)) { await model.loadChecks(pull) }
     }
 }

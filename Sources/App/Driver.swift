@@ -91,6 +91,7 @@ struct Driver: NSViewRepresentable {
             } else {
                 window.ignoresMouseEvents = true
                 window.setFrameOrigin(NSPoint(x: -20_000, y: -20_000))
+                DriverWindows.install()
                 // Key within this app, so focused values reach the menus; the app itself stays in the background.
                 window.makeKey()
             }

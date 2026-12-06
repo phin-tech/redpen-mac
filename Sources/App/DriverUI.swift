@@ -9,7 +9,7 @@ extension Driver.Probe {
     /// - `ui-focus <list|diff|search|window>`: gives that the keys. `expect-ui-place <lists|diff|none>`: where a
     ///   single key would act now.
     /// - `expect-ui-row <n|last|none>`: the row selected, from 1. `expect-ui-search <text>`: what's typed to filter.
-    ///   `expect-ui-window <shown|none>`: the main window. `ui-menu-key <letter>`: every menu item with that key.
+    ///   `expect-ui-offscreen`: no window of the app on any screen. `expect-ui-window <shown|none>`: the main window. `ui-menu-key <letter>`: every menu item with that key.
     /// - `expect-ui-leader <none|open|keys>`, `expect-ui-pending <none|keys>`: the leader menu, and a sequence begun.
     /// - `ui-tabs-clear`, `ui-restore` (reads the state file again and shows the tab shown last, as a launch does),
     ///   `expect-ui-tabs <n> [shown key|none]`, `expect-ui-tab-showing <key> <description|changes|checks>`.
@@ -59,6 +59,16 @@ extension Driver.Probe {
                 }
             }
             if let menu = NSApp.mainMenu { walk(menu, "") }
+        case "expect-ui-offscreen":
+            let on = NSApp.windows.filter { window in
+                // macOS keeps a corner of a titled window on a screen however far it's moved, so a see-through
+                // one counts as off.
+                window.isVisible && window.alphaValue > 0 && window.level < .statusBar
+                    && !String(describing: type(of: window)).contains("StatusBar")
+                    && NSScreen.screens.contains { $0.frame.intersects(window.frame) }
+            }
+            check(on.isEmpty, on.isEmpty ? "every window off screen"
+                : "on screen: " + on.map { "\(type(of: $0)) “\($0.title)” at \($0.frame)" }.joined(separator: ", "))
         case "expect-ui-window":
             let shown = window.isVisible ? "shown" : "none"
             check(shown == rest, "the main window \(shown), expected \(rest)")
@@ -100,8 +110,8 @@ extension Driver.Probe {
             check(height == CGFloat(Double(rest) ?? -1), "a line is \(height.map { "\($0)" } ?? "none") high, "
                 + "expected \(rest)")
         case "ui-welcome":
-            Shell.openWindow?(id: "welcome")
-            for _ in 0..<40 where welcomeWindow == nil { try? await Task.sleep(for: .milliseconds(50)) }
+            // The drive's own window, never the scene's, which SwiftUI would order onto a screen first.
+            if welcomeWindow == nil { DriverWindows.drivenWelcome = DriverWindows.welcome(model) }
             try? await Task.sleep(for: .seconds(0.6))
         case "ui-welcome-step":
             NotificationCenter.default.post(name: WelcomeView.goTo, object: Int(rest))
@@ -113,7 +123,8 @@ extension Driver.Probe {
             try? await Task.sleep(for: .seconds(0.5))
             saveShot(shown, to: rest)
         case "ui-welcome-close":
-            welcomeWindow?.close()
+            welcomeWindow?.orderOut(nil)
+            DriverWindows.drivenWelcome = nil
             try? await Task.sleep(for: .seconds(0.3))
         case "expect-ui-welcome":
             let shown = welcomeWindow?.isVisible == true ? "shown" : "none"
@@ -162,7 +173,7 @@ extension Driver.Probe {
     }
 
     private var welcomeWindow: NSWindow? {
-        NSApp.windows.first { $0.identifier?.rawValue.contains("welcome") == true }
+        NSApp.windows.first { $0.identifier?.rawValue.contains("welcome") == true && $0.isVisible }
     }
 
     private func tables(in window: NSWindow) -> [NSTableView] {

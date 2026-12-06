@@ -50,6 +50,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // A capture run takes neither the Dock nor the focus.
         guard Driver.isDriving else { return }
         NSApp.setActivationPolicy(.accessory)
+        // Every window off screen from the first (`DriverWindows.swift`).
+        MainActor.assumeIsolated { DriverWindows.install() }
         if let appearance = ProcessInfo.processInfo.environment["REDPEN_APPEARANCE"] {
             NSApp.appearance = NSAppearance(named: appearance == "dark" ? .darkAqua : .aqua)
         }

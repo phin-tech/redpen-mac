@@ -25,6 +25,9 @@ import SwiftUI
 ///   `expect-refreshing <yes|no>`, `refresh` (⌘R's, which only rereads the lists in a scripted run).
 /// - `fetching <step words|problem|clear>`: shows a refresh's progress or an Account's error, as one would, with no
 ///   Forge asked. `adding-account`: opens the Add Account sheet. `sheet-shot <png>`: the Settings window's sheet.
+/// - The Agent panel's, in `DriverAgent.swift`: `agent-show`, `agent-all <on|off>`, `agent-stand-in`, `agent-send`,
+///   events as the agent would say them (`agent-say`, `agent-think`, `agent-tool`, `agent-tool-end`, `agent-done`,
+///   `agent-fail`, `agent-end`), `agent-wait`, `agent-state`, and `expect-agent…` checks.
 ///
 /// A slice of the app that needs a step adds a `case` to `run(_:_:)`; the rest of the file stays as it is.
 struct Driver: NSViewRepresentable {
@@ -40,7 +43,7 @@ struct Driver: NSViewRepresentable {
     func updateNSView(_ view: NSView, context: Context) {}
 
     final class Probe: NSView {
-        private let model: AppModel
+        let model: AppModel
         private var started = false
         private var failures = 0
         var openSettings: OpenSettingsAction?
@@ -223,6 +226,8 @@ struct Driver: NSViewRepresentable {
                 sheet.display()
                 try? await Task.sleep(for: .seconds(0.3))
                 save(sheet, to: rest)
+            case let word where word.hasPrefix("agent-") || word.hasPrefix("expect-agent"):
+                return await agentStep(word, rest)
             case "quit":
                 return false
             default:
@@ -276,17 +281,17 @@ struct Driver: NSViewRepresentable {
             }
         }
 
-        private func check(_ passed: Bool, _ what: String) {
+        func check(_ passed: Bool, _ what: String) {
             if !passed { failures += 1 }
             say("\(passed ? "ok" : "FAILED"): \(what)")
         }
 
-        private func fail(_ why: String) -> Bool {
+        func fail(_ why: String) -> Bool {
             check(false, why)
             return false
         }
 
-        private func say(_ line: String) {
+        func say(_ line: String) {
             FileHandle.standardError.write(Data("\(line)\n".utf8))
         }
 

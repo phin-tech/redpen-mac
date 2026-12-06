@@ -88,15 +88,19 @@ final class AppModel {
     /// The Settings window's (`SettingsWindow.swift`).
     let preferences: Preferences
     private var loads = 0
+    let agent: AgentModel
 
     init() {
+        var failure: String?
         do {
             engine = try Engine.open()
         } catch {
             engine = nil
-            self.error = "\(error)"
+            failure = "\(error)"
         }
         preferences = Preferences(engine: engine)
+        agent = AgentModel(engine: engine)
+        error = failure
     }
 
     var place: Place {

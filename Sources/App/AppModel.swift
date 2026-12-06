@@ -63,6 +63,8 @@ struct Changes {
     /// Files marked Viewed whose changes are as they were then.
     var viewed: Set<String>
     var tour: TourView?
+    /// House note files on the lines they're about (`NotesFinished.swift`).
+    var house: [HouseFile] = []
     /// Whole files, and what's new since the last look (`DiffLook.swift`).
     var look = ChangesLook()
     /// Counts loads, so the diff knows when its rows are new.
@@ -109,6 +111,8 @@ final class AppModel {
     let diff = DiffState()
     /// Marks, stacks, following and refreshing one (`Triage.swift`).
     let triage = TriageState()
+    /// Replies, edits, suggestions, Answers, House note files and how notes are set (`NotesFinished.swift`).
+    let noting = Noting()
     /// The app around the window: links, the shortcut, Open With, the command line (`AppAround.swift`).
     let around: Around
 

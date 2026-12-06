@@ -412,10 +412,11 @@ enum AppCommands {
         noteCommand("changes.resolve", "Resolve Note", MenuPlace(spot: .changes, section: 1),
                     key: CommandKey("e", [.command, .option]), keywords: ["reopen", "done"],
                     title: { $0.resolved ? "Reopen Note" : nil }, .resolve),
+        // On an Answer it posts it, as the GPUI app's p does; a reply goes with its note, not in the review.
         noteCommand("changes.promote", "Add to Review", MenuPlace(spot: .changes, section: 1),
-                    key: CommandKey("p", [.command, .option]), keywords: ["promote", "post"],
-                    title: { $0.promoted ? "Leave Out of Review" : nil },
-                    isEnabled: { $0.kind != .house && !$0.posted }, .promote),
+                    key: CommandKey("p", [.command, .option]), keywords: ["promote", "post", "answer"],
+                    title: { $0.answers != nil ? "Post Reply" : $0.promoted ? "Leave Out of Review" : nil },
+                    isEnabled: { $0.kind != .house && !$0.posted && $0.replyTo == nil }, .promote),
     ] + NoteInk.allCases.map { ink in
         noteCommand("changes.ink-\(ink)", ink.title,
                     MenuPlace(spot: .changes, section: 1, submenu: "Ink"),
@@ -424,6 +425,7 @@ enum AppCommands {
     } + [
         noteCommand("changes.delete-note", "Delete Note", MenuPlace(spot: .changes, section: 1),
                     key: CommandKey(key: .delete, [.command, .option]), keywords: ["remove"], .delete),
+    ] + NotesCommands.all + [
         AppCommand(id: "changes.validate", name: "Validate the Comment…", place: MenuPlace(spot: .changes, section: 1),
                    key: CommandKey("v", [.command, .option, .control]), keywords: ["check", "agent", "verdict", "note"],
                    windowBound: true, isEnabled: { context in

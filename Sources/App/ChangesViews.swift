@@ -97,8 +97,10 @@ struct ChangesPane: View {
             },
             act: { action, note in Task { await model.perform(action, on: note) } },
             toggleViewed: { path in Task { await model.toggleViewed(path) } },
-            look: model.rowsLook, toggleSince: { Task { await model.toggleSince() } })
+            look: model.rowsLook, toggleSince: { Task { await model.toggleSince() } }, notes: model.notesWiring)
         .safeAreaInset(edge: .top, spacing: 0) { SinceBar(model: model) }
+        .task { await model.loadNoteStyle() }
+        .task(id: HouseAsk(changes)) { await model.showHouseFiles() }
         .inspector(isPresented: $model.showsTour) {
             TourPanel(tour: changes.tour,
                       threads: changes.subject.pull == nil ? nil : TourThreads(model: model, changes: changes)) {
@@ -123,7 +125,12 @@ extension AppModel {
     func perform(_ action: NoteAction, on note: DiffNote) async {
         switch action {
         case .resolve: await toggleResolved(note)
+        // An Answer isn't part of a review: it's posted to its comment's thread, now, as the GPUI app's p does.
+        case .promote where note.answers != nil: await postAnswer(note)
         case .promote: await togglePromoted(note)
+        case .reply: noting.open(.reply(note))
+        case .edit: noting.open(.edit(note))
+        case .propose: await proposeHouse(note)
         case .delete: await delete(note)
         case .ink(let ink): await setInk(note, ink)
         }

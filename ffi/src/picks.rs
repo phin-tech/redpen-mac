@@ -364,6 +364,7 @@ impl Core {
     /// Picks the pull request `text` names (`owner/name#12`, or its address) to review, through the Account on its
     /// host: fetched from its Forge, merged or closed too, and kept, so it's listed under Picked. Says its key.
     pub fn pick_pull(&self, text: String) -> Result<String, FfiError> {
+        self.refuse_made_up()?;
         let target = self.target(&text)?;
         let (pull, state) = fetch_with_state(&target.account, &target.repo, target.number)
             .map_err(|error| failed(&error))?;

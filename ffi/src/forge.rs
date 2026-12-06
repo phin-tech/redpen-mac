@@ -131,6 +131,7 @@ impl Core {
 impl Core {
     /// Fetches every Account's pull requests and keeps them, saying each step to `progress`.
     pub fn refresh(&self, progress: Arc<dyn Progress>) -> Result<Refreshed, FfiError> {
+        self.refuse_made_up()?;
         let (accounts, known) = {
             let database = self.database();
             (database.accounts()?, database.cached_pulls()?)
@@ -173,6 +174,9 @@ impl Core {
 
     /// The pull request's changes, as a patch, from its Forge.
     pub fn pull_diff(&self, key: String) -> Result<String, FfiError> {
+        if let Some(diff) = self.made_up_diff(&key) {
+            return Ok(diff);
+        }
         let (pull, account) = self.pull_and_account(&key)?;
         redpen_forges::diff(&account, &pull).map_err(|error| failed(&error))
     }
@@ -184,6 +188,9 @@ impl Core {
 
     /// What's been said on the pull request, from its Forge, kept so it shows at once next time.
     pub fn fetch_conversation(&self, key: String) -> Result<Vec<Said>, FfiError> {
+        if let Some(said) = self.made_up_conversation(&key) {
+            return Ok(said);
+        }
         let (pull, account) = self.pull_and_account(&key)?;
         let comments =
             redpen_forges::conversation(&account, &pull).map_err(|error| failed(&error))?;
@@ -194,6 +201,9 @@ impl Core {
 
     /// Every check on the pull request's head commit, failing ones first.
     pub fn fetch_checks(&self, key: String) -> Result<Vec<CheckRow>, FfiError> {
+        if let Some(checks) = self.made_up_checks(&key) {
+            return Ok(checks);
+        }
         let (pull, account) = self.pull_and_account(&key)?;
         Ok(redpen_forges::checks(&account, &pull)
             .map_err(|error| failed(&error))?

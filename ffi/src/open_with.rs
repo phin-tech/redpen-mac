@@ -158,6 +158,7 @@ impl Core {
     /// or with `fetch`, else its Repository Copy, fetched from its Forge if it isn't there yet. Says what happened.
     pub fn open_pull_with(&self, slot: u32, key: String, fetch: bool) -> Result<String, FfiError> {
         let (at, command) = self.command_in(slot)?;
+        self.refuse_made_up()?;
         let (pull, account) = self.pull_and_account(&key)?;
         let settings = self.open_with_settings();
         let folders = redpen_core::clones::folders(&settings.clones, home().as_deref());

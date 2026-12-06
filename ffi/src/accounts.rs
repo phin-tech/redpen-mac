@@ -137,6 +137,7 @@ impl Core {
         host: String,
         token: String,
     ) -> Result<AccountRow, FfiError> {
+        self.refuse_made_up()?;
         let host = self.check_account(forge, host, token.clone())?;
         let token = token.trim();
         let login = redpen_forges::viewer(forge.into(), &host, token).map_err(|e| failed(&e))?;
@@ -147,6 +148,7 @@ impl Core {
     /// Adds the GitHub account `gh` is signed in to, using its token rather than keeping one. Runs `gh` and asks
     /// GitHub, so as with [`Core::add_account`] it's left to the app.
     pub fn add_gh_account(&self) -> Result<AccountRow, FfiError> {
+        self.refuse_made_up()?;
         let token = redpen_forges::token::gh("github.com").map_err(|e| failed(&e))?;
         let login = redpen_forges::github_viewer("github.com", &token).map_err(|e| failed(&e))?;
         self.keep_account(Forge::GitHub, "github.com", &login, TokenSource::Gh)

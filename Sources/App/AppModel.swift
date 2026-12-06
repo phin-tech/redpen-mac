@@ -80,7 +80,11 @@ final class AppModel {
     /// The window's, for Undo Snooze and Undo Dismiss; the view hands it over.
     @ObservationIgnored var undoManager: UndoManager?
 
-    private let engine: Engine?
+    let engine: Engine?
+    /// Fetching from the Forges, and the timer that does it (`Refresh.swift`).
+    let fetch = FetchState()
+    /// The Settings window's (`SettingsWindow.swift`).
+    let preferences: Preferences
     private var loads = 0
 
     init() {
@@ -90,6 +94,7 @@ final class AppModel {
             engine = nil
             self.error = "\(error)"
         }
+        preferences = Preferences(engine: engine)
     }
 
     var place: Place {

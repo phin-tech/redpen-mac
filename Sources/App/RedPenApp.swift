@@ -10,6 +10,7 @@ struct RedPenApp: App {
             RootView(model: model)
                 .frame(minWidth: 900, minHeight: 500)
                 .background(Driver(model: model))
+                .task { await model.startRefreshing() }
         }
         .defaultSize(width: 1280, height: 800)
         .commands {
@@ -28,9 +29,23 @@ struct RedPenApp: App {
                 }
             }
             CommandGroup(after: .toolbar) {
-                Button("Reload") { Task { await model.reload() } }
+                // Not disabled while refreshing: Commands don't follow the model, and a second refresh is ignored.
+                Button("Refresh") { Task { await model.refresh() } }
                     .keyboardShortcut("r")
+                Button("Reread the Lists") { Task { await model.reload() } }
+                    .keyboardShortcut("r", modifiers: [.command, .option])
             }
+        }
+
+        Settings {
+            SettingsWindow(preferences: model.preferences, model: model)
+        }
+
+        // A scripted run puts nothing in the menu bar.
+        MenuBarExtra(isInserted: .constant(!Driver.isDriving)) {
+            MenuBarMenu(model: model)
+        } label: {
+            MenuBarLabel(model: model)
         }
     }
 }
@@ -45,5 +60,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+    // The menu bar extra keeps the app open with no window, to bring one back on a pull request.
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 }

@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use redpen_core::database::Database;
 
+mod accounts;
 mod agent;
 mod conversation;
 mod diff;
@@ -18,8 +19,10 @@ mod holds;
 mod local;
 mod notes;
 mod queue;
+mod settings;
 mod tour;
 
+pub use accounts::{AccountRow, ForgeKind};
 pub use agent::{AgentEvent, AgentLine, AgentListener, AgentSession};
 pub use conversation::{Said, SaidKind};
 pub use diff::{DiffFile, DiffLine, LineKind, Span, SpanKind, parse_patch};
@@ -28,6 +31,7 @@ pub use holds::Snooze;
 pub use local::LocalChanges;
 pub use notes::DiffNote;
 pub use queue::{CheckState, PullLabel, PullRow, QueueSection, SectionKind};
+pub use settings::{AgentChoice, AgentOption, ExcludedRepo, SettingsRecord};
 pub use tour::{NodeChange, TourDiagram, TourEdge, TourNode, TourStop, TourView};
 
 uniffi::setup_scaffolding!();

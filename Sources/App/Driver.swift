@@ -16,6 +16,11 @@ import SwiftUI
 /// - `expect-rows <n>`, `expect-selected <key|none>`, `expect-notes <n>`: checks, said as `ok` or `FAILED` on stderr.
 /// - `state`: what's shown, on stderr. `rows`: each table's row heights, on stderr.
 /// - `shot <png>`: the window as it is. `quit`: ends, as the last step does.
+/// - `settings <general|accounts|agent|reviewing>`: opens Settings, off every screen, on that pane.
+///   `settings-shot <png>`: the Settings window as it is.
+/// - `set-refresh <minutes>`, `remove-account first`: changes made as Settings makes them, on the copy.
+/// - `expect-refresh <minutes>`, `expect-accounts <n>`, `expect-menubar <n>` (the Review Queue's count there),
+///   `expect-refreshing <yes|no>`, `refresh` (⌘R's, which only rereads the lists in a scripted run).
 ///
 /// A slice of the app that needs a step adds a `case` to `run(_:_:)`; the rest of the file stays as it is.
 struct Driver: NSViewRepresentable {
@@ -23,13 +28,18 @@ struct Driver: NSViewRepresentable {
     static var isDriving: Bool { steps != nil }
     let model: AppModel
 
-    func makeNSView(context: Context) -> NSView { Probe(model: model) }
+    func makeNSView(context: Context) -> NSView {
+        let probe = Probe(model: model)
+        probe.openSettings = context.environment.openSettings
+        return probe
+    }
     func updateNSView(_ view: NSView, context: Context) {}
 
     final class Probe: NSView {
         private let model: AppModel
         private var started = false
         private var failures = 0
+        var openSettings: OpenSettingsAction?
 
         init(model: AppModel) {
             self.model = model
@@ -125,12 +135,55 @@ struct Driver: NSViewRepresentable {
                 window.display()
                 try? await Task.sleep(for: .seconds(0.5))
                 save(window, to: rest)
+            case "settings":
+                guard let pane = SettingsPane(rawValue: rest) else { return fail("no pane \(rest)") }
+                model.preferences.pane = pane
+                let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
+                if settingsWindow == nil { openSettings?() }
+                for _ in 0..<40 where settingsWindow == nil { try? await Task.sleep(for: .milliseconds(50)) }
+                try? await Task.sleep(for: .seconds(0.5))
+                guard let shown = settingsWindow else { return fail("no Settings window") }
+                say("settings at \(shown.frame.origin), front app kept: "
+                    + "\(NSWorkspace.shared.frontmostApplication?.processIdentifier == front)")
+            case "settings-shot":
+                guard let shown = settingsWindow else { return fail("no Settings window") }
+                shown.contentView?.layoutSubtreeIfNeeded()
+                shown.display()
+                try? await Task.sleep(for: .seconds(0.5))
+                save(shown, to: rest)
+            case "set-refresh":
+                guard let minutes = UInt32(rest) else { return fail("set-refresh wants minutes") }
+                model.preferences.change { $0.refreshMinutes = minutes }
+                try? await Task.sleep(for: .seconds(0.3))
+            case "expect-refresh":
+                await model.preferences.load()
+                let minutes = model.preferences.settings.map { "\($0.refreshMinutes)" } ?? "none"
+                check(minutes == rest, "refresh every \(minutes), expected \(rest)")
+            case "remove-account":
+                guard let account = model.preferences.accounts.first else { return fail("no account to remove") }
+                await model.preferences.remove(account)
+            case "expect-accounts":
+                let accounts = model.preferences.accounts.count
+                check(accounts == Int(rest), "\(accounts) accounts, expected \(rest)")
+            case "expect-menubar":
+                let count = model.reviewQueue.count
+                check(count == Int(rest), "\(count) in the menu bar, expected \(rest)")
+            case "refresh":
+                await model.refresh()
+            case "expect-refreshing":
+                let refreshing = model.fetch.refreshing || model.fetch.timer != nil ? "yes" : "no"
+                check(refreshing == rest, "refreshing \(refreshing), expected \(rest)")
             case "quit":
                 return false
             default:
                 return fail("no step \(word)")
             }
             return true
+        }
+
+        /// The Settings window, once it's open.
+        private var settingsWindow: NSWindow? {
+            NSApp.windows.first { $0.identifier?.rawValue.contains("Settings") == true && $0 != window }
         }
 
         private func type(_ keys: String, in window: NSWindow) {

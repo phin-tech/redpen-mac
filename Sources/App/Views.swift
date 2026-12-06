@@ -32,6 +32,7 @@ struct RootView: View {
                     description: Text("Choose one from the list."))
             }
         }
+        .toolbar { FetchStatus(model: model) }
         .task { await model.reload() }
         .onAppear { model.undoManager = undoManager }
         .onChange(of: undoManager) { _, manager in model.undoManager = manager }

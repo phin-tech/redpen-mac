@@ -12,8 +12,10 @@ import SwiftUI
 /// - `hold <later|tomorrow|monday|dismiss>`: the selected pull request.
 /// - `undo`, `redo`: the window's.
 /// - `key <keys>`: typed into the window's focused view, a character at a time, or one named key (`return`,
-///   `escape`, `tab`), with `cmd-` before it for ⌘.
+///   `escape`, `tab`, `delete`, `up`, `down`, `left`, `right`), after any of `ctrl-`, `opt-`, `shift-`, `cmd-`.
 /// - `expect-rows <n>`, `expect-selected <key|none>`, `expect-notes <n>`: checks, said as `ok` or `FAILED` on stderr.
+/// - `focus <n>`: the focus to the `n`th table from the left (0 the sidebar). `shortcuts`: every menu key, failing on
+///   one used twice.
 /// - `state`: what's shown, on stderr. `rows`: each table's row heights, on stderr.
 /// - `shot <png>`: the window as it is. `quit`: ends, as the last step does.
 ///
@@ -46,6 +48,8 @@ struct Driver: NSViewRepresentable {
             // Off every screen rather than see-through, so lists lay out as they do in a window you can see.
             window.ignoresMouseEvents = true
             window.setFrameOrigin(NSPoint(x: -20_000, y: -20_000))
+            // Key within this app, so focused values reach the menus; the app itself stays in the background.
+            window.makeKey()
             let parsed = steps.split(separator: ";").map {
                 $0.trimmingCharacters(in: .whitespaces).split(separator: " ", maxSplits: 1).map(String.init)
             }.filter { !$0.isEmpty }
@@ -117,6 +121,37 @@ struct Driver: NSViewRepresentable {
                 say("place \(model.place.rawValue), \(rows) rows, selected \(model.selectedPull ?? "none"), "
                     + "changes \(model.changes.map { "\($0.files.count) files, \($0.notes.count) notes" } ?? "none"), "
                     + "error \(model.error ?? "none")")
+            case "shortcuts":
+                // Every menu item with a key, and any key two items share, which the Mac would give only one.
+                var seen: [String: String] = [:]
+                func walk(_ menu: NSMenu, _ path: String) {
+                    for item in menu.items {
+                        let name = path.isEmpty ? item.title : "\(path) › \(item.title)"
+                        if let submenu = item.submenu { walk(submenu, name); continue }
+                        guard !item.keyEquivalent.isEmpty else { continue }
+                        let mask = item.keyEquivalentModifierMask
+                        let key = (mask.contains(.control) ? "⌃" : "") + (mask.contains(.option) ? "⌥" : "")
+                            + (mask.contains(.shift) ? "⇧" : "") + (mask.contains(.command) ? "⌘" : "")
+                            + item.keyEquivalent.unicodeScalars.map { String(format: "%04X", $0.value) }.joined()
+                        say("  \(key)  \(name)\(item.isEnabled ? "" : " (dimmed)")")
+                        if let other = seen[key] { check(false, "\(key) is both \(other) and \(name)") }
+                        seen[key] = name
+                    }
+                }
+                // A menu brings its items up to date as it opens; this is that, for every menu.
+                func update(_ menu: NSMenu) { menu.update(); menu.items.compactMap(\.submenu).forEach(update) }
+                if let menu = NSApp.mainMenu { update(menu); walk(menu, "") }
+            case "focus":
+                // The `n`th table in the window (0 is the sidebar's or the queue's, as `rows` lists them).
+                var tables: [NSTableView] = []
+                func find(_ view: NSView) {
+                    if let table = view as? NSTableView { tables.append(table) }
+                    view.subviews.forEach(find)
+                }
+                if let content = window.contentView { find(content) }
+                let sorted = tables.sorted { $0.convert($0.bounds, to: nil).minX < $1.convert($1.bounds, to: nil).minX }
+                guard let index = Int(rest), sorted.indices.contains(index) else { return fail("no table \(rest)") }
+                window.makeFirstResponder(sorted[index])
             case "rows":
                 report(window.contentView)
             case "shot":
@@ -133,22 +168,41 @@ struct Driver: NSViewRepresentable {
             return true
         }
 
+        /// Types `keys`: characters one at a time, or one named key, after any of `ctrl-`, `opt-`, `shift-`, `cmd-`. A key
+        /// with ⌘ or ⌃ is a key equivalent, offered to the menus and then the window, and said who took it.
         private func type(_ keys: String, in window: NSWindow) {
-            let command = keys.hasPrefix("cmd-")
-            let key = command ? String(keys.dropFirst(4)) : keys
-            let named: [String: (String, UInt16)] = ["return": ("\r", 36), "escape": ("\u{1b}", 53), "tab": ("\t", 48)]
-            let strokes = named[key].map { [$0] } ?? key.map { (String($0), UInt16(0)) }
+            var key = Substring(keys)
+            var flags: NSEvent.ModifierFlags = []
+            let prefixes: [(String, NSEvent.ModifierFlags)] = [
+                ("ctrl-", .control), ("opt-", .option), ("shift-", .shift), ("cmd-", .command),
+            ]
+            while let (prefix, flag) = prefixes.first(where: { key.hasPrefix($0.0) && key.count > $0.0.count }) {
+                flags.insert(flag)
+                key = key.dropFirst(prefix.count)
+            }
+            func function(_ scalar: Int) -> String { String(Character(UnicodeScalar(scalar)!)) }
+            let named: [String: (String, UInt16)] = [
+                "return": ("\r", 36), "escape": ("\u{1b}", 53), "tab": ("\t", 48), "delete": ("\u{7f}", 51),
+                "down": (function(NSDownArrowFunctionKey), 125), "up": (function(NSUpArrowFunctionKey), 126),
+                "left": (function(NSLeftArrowFunctionKey), 123), "right": (function(NSRightArrowFunctionKey), 124),
+            ]
+            let strokes = named[String(key)].map { [$0] } ?? key.map { (String($0), UInt16(0)) }
+            // The Mac marks an arrow key as a function key on the numeric pad, and menus match on that.
+            if ["up", "down", "left", "right"].contains(String(key)) { flags.formUnion([.numericPad, .function]) }
+            let equivalent = !flags.isDisjoint(with: [.command, .control])
             for (characters, code) in strokes {
                 for type in [NSEvent.EventType.keyDown, .keyUp] {
-                    if let event = NSEvent.keyEvent(
-                        with: type, location: .zero, modifierFlags: command ? .command : [], timestamp: 0,
+                    guard let event = NSEvent.keyEvent(
+                        with: type, location: .zero, modifierFlags: flags, timestamp: 0,
                         windowNumber: window.windowNumber, context: nil, characters: characters,
                         charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code)
-                    {
-                        // A button's shortcut is a key equivalent, which the window offers its views first.
-                        if command, type == .keyDown { _ = window.performKeyEquivalent(with: event) } else if !command {
-                            window.sendEvent(event)
-                        }
+                    else { continue }
+                    if !equivalent {
+                        window.sendEvent(event)
+                    } else if type == .keyDown {
+                        let menu = NSApp.mainMenu?.performKeyEquivalent(with: event) == true
+                        let taken = menu || window.performKeyEquivalent(with: event)
+                        say(taken ? "\(keys) taken by the \(menu ? "menus" : "window")" : "no one took \(keys)")
                     }
                 }
             }

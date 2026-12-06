@@ -60,5 +60,10 @@ A slice is done when every line here holds, and its report names any that doesn'
 - `Text` and `Image` clash with swift-markdown's types in a file that imports `Markdown`: write `SwiftUI.Text`.
 - A SwiftUI `List` made before its rows arrive keeps one line's height per row; `QueueList` waits for the first load.
 - A button's `keyboardShortcut` arrives through `performKeyEquivalent`; the driver's `key cmd-…` sends it that way.
+- A hidden run's app is never active, so it has no key window: SwiftUI's own key handling (`onKeyPress`,
+  `onDeleteCommand`, `@FocusedValue` in menus) does nothing in a drive. Menu shortcuts and AppKit views' `keyDown` do
+  work. Check SwiftUI key handling in the foreground run Sam allows, listed in `KEYS.md`.
+- Menus don't follow the model's changes: read state in a `Commands` through `@FocusedValue`, published by the window
+  with `.focusedSceneValue`.
 - Hidden captures show no vibrancy: the sidebar draws black. That's the capture, not the app.
 - A generated Swift name can clash with one of ours: the generated `Core` methods are called through `engine.core`.

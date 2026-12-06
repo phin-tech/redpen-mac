@@ -18,17 +18,10 @@ struct RedPenApp: App {
                 Button("Open Local Changes…") { model.chooseFolder() }
                     .keyboardShortcut("o")
             }
-            CommandMenu("Pull Request") {
-                if let pull = model.pull {
-                    PullActions(pull: pull)
-                    Divider()
-                    HoldActions(model: model, pull: pull)
-                } else {
-                    Text("No Pull Request Selected")
-                }
-            }
+            PullCommands(model: model)
+            GoCommands(model: model)
             CommandGroup(after: .toolbar) {
-                Button("Reload") { Task { await model.reload() } }
+                Button("Read the Lists Again") { Task { await model.reload() } }
                     .keyboardShortcut("r")
             }
         }

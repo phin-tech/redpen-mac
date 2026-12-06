@@ -68,6 +68,8 @@ final class AppModel {
     var destination: Destination? = .place(.everything)
     var selectedPull: String?
     var search = ""
+    /// Set by Find (⌘F) to put the focus in the search field.
+    var searchFocused = false
     var folders: [String] = []
     var changes: Changes?
     var jumpToFile: String?

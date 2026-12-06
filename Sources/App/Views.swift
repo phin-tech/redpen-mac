@@ -32,6 +32,7 @@ struct RootView: View {
                     description: Text("Choose one from the list."))
             }
         }
+        .focusedSceneValue(\.selectedPull, model.pull)
         .task { await model.reload() }
         .onAppear { model.undoManager = undoManager }
         .onChange(of: undoManager) { _, manager in model.undoManager = manager }
@@ -101,7 +102,17 @@ struct QueueList: View {
                 HoldActions(model: model, pull: pull)
             }
         }
-        .searchable(text: $model.search, placement: .sidebar, prompt: "Search")
+        .searchable(text: $model.search, isPresented: $model.searchFocused, placement: .sidebar, prompt: "Search")
+        // Delete dismisses the selected row and ⌘C copies its link, as they act on a selection anywhere on the Mac.
+        .onDeleteCommand { dismissSelected() }
+        .onKeyPress(keys: [.delete, .deleteForward]) { _ in
+            dismissSelected()
+            return .handled
+        }
+        .onCopyCommand {
+            guard let pull = model.pull else { return [] }
+            return [NSItemProvider(object: pull.url as NSString)]
+        }
         .navigationTitle(model.place.title)
         .navigationSubtitle("\(model.visibleSections.reduce(0) { $0 + $1.pulls.count }) pull requests")
         .overlay {
@@ -112,6 +123,12 @@ struct QueueList: View {
                 ContentUnavailableView.search(text: model.search)
             }
         }
+    }
+}
+
+extension QueueList {
+    fileprivate func dismissSelected() {
+        if let pull = model.pull { Task { await model.hold(pull, nil) } }
     }
 }
 
@@ -186,46 +203,64 @@ extension Color {
 }
 
 struct PullActions: View {
-    let pull: PullRow
+    let pull: PullRow?
     @Environment(\.openURL) private var openURL
 
     var body: some View {
         Button("Open in Browser", systemImage: "safari") {
-            if let url = URL(string: pull.url) { openURL(url) }
+            if let pull, let url = URL(string: pull.url) { openURL(url) }
         }
+        .keyboardShortcut("o", modifiers: [.command, .option])
+        .disabled(pull == nil)
         Button("Copy Link", systemImage: "link") {
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(pull.url, forType: .string)
+            if let pull { copy(pull.url) }
         }
+        .disabled(pull == nil)
+        Button("Copy Branch Name", systemImage: "arrow.triangle.branch") {
+            if let pull { copy(pull.branch) }
+        }
+        .keyboardShortcut("c", modifiers: [.command, .shift])
+        .disabled(pull == nil)
         // What this app can't do yet, the current one can.
         Button("Open in Red Pen", systemImage: "arrow.up.forward.app") {
             let allowed = CharacterSet.alphanumerics
-            if let escaped = pull.url.addingPercentEncoding(withAllowedCharacters: allowed),
+            if let pull, let escaped = pull.url.addingPercentEncoding(withAllowedCharacters: allowed),
                let url = URL(string: "redpen:pull/\(escaped)") {
                 openURL(url)
             }
         }
+        .disabled(pull == nil)
     }
+}
+
+func copy(_ text: String) {
+    NSPasteboard.general.clearContents()
+    NSPasteboard.general.setString(text, forType: .string)
 }
 
 /// Snooze and Dismiss, in the row's menu and the Pull Request menu.
 struct HoldActions: View {
     let model: AppModel
-    let pull: PullRow
+    let pull: PullRow?
 
     var body: some View {
         Menu("Snooze", systemImage: "moon.zzz") {
-            Button("For 3 Hours") { Task { await model.hold(pull, .later) } }
+            Button("For 3 Hours") { hold(.later) }
                 .keyboardShortcut("1", modifiers: [.command, .option])
-            Button("Until Tomorrow") { Task { await model.hold(pull, .tomorrow) } }
+            Button("Until Tomorrow") { hold(.tomorrow) }
                 .keyboardShortcut("2", modifiers: [.command, .option])
-            Button("Until Monday") { Task { await model.hold(pull, .monday) } }
+            Button("Until Monday") { hold(.monday) }
                 .keyboardShortcut("3", modifiers: [.command, .option])
         }
-        Button("Dismiss Until Something Happens", systemImage: "checkmark") {
-            Task { await model.hold(pull, nil) }
-        }
-        .keyboardShortcut(.delete, modifiers: .command)
+        .disabled(pull == nil)
+        Button("Dismiss Until Something Happens", systemImage: "checkmark") { hold(nil) }
+            .keyboardShortcut(.delete, modifiers: .command)
+            .disabled(pull == nil)
+    }
+
+    private func hold(_ snooze: Snooze?) {
+        guard let pull else { return }
+        Task { await model.hold(pull, snooze) }
     }
 }
 
@@ -265,7 +300,16 @@ struct PullDetail: View {
             .padding(24)
         }
         .background(Color(nsColor: .textBackgroundColor))
-        .toolbar { PullActions(pull: pull) }
+        .toolbar {
+            ToolbarItemGroup {
+                Button("Open in Browser", systemImage: "safari") {
+                    if let url = URL(string: pull.url) { NSWorkspace.shared.open(url) }
+                }
+                if let url = URL(string: pull.url) {
+                    ShareLink(item: url, subject: Text(pull.title))
+                }
+            }
+        }
         .task(id: pull.key) { said = await model.conversation(pull) }
     }
 }
@@ -392,7 +436,8 @@ struct ChangesDetail: View {
         }
         .toolbar {
             Toggle("Tour", systemImage: "map", isOn: $model.showsTour)
-                .keyboardShortcut("t", modifiers: [.command, .option])
+                // The inspector's own key on the Mac.
+                .keyboardShortcut("i", modifiers: [.command, .option])
                 .help("Show or hide the agent's tour of these changes")
             Button("Reload", systemImage: "arrow.clockwise") {
                 if case .local(let folder) = model.destination {

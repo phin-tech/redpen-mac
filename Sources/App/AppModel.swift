@@ -142,14 +142,14 @@ final class AppModel {
         }
         let name = snooze == nil ? "Dismiss" : "Snooze"
         undoManager?.registerUndo(withTarget: self) { model in
-            Task { @MainActor in await model.release(pull, name: name) }
+            Task { @MainActor in await model.release(pull, snooze, name: name) }
         }
         undoManager?.setActionName(name)
         if selectedPull == pull.key { selectedPull = next }
         await reload()
     }
 
-    private func release(_ pull: PullRow, name: String) async {
+    private func release(_ pull: PullRow, _ snooze: Snooze?, name: String) async {
         guard let engine else { return }
         do {
             try await engine.release(pull.key)
@@ -158,7 +158,7 @@ final class AppModel {
             return
         }
         undoManager?.registerUndo(withTarget: self) { model in
-            Task { @MainActor in await model.hold(pull, name == "Dismiss" ? nil : .later) }
+            Task { @MainActor in await model.hold(pull, snooze) }
         }
         undoManager?.setActionName(name)
         await reload()

@@ -26,14 +26,14 @@ The verdicts here are my suggestions, not decisions.
 
 | # | Feature | Engine | Verdict | POC | Native Mac note |
 |---|---|---|---|---|---|
-| 2.1 | Review Queue (Direct, Returns), Team Requests, Your Move, Waiting, Drafts, Following, Picked | core | Core | ✓ | Sectioned `List` |
-| 2.2 | Sidebar Places with counts | app | Core | ✓ | Source list with badges |
-| 2.3 | "What's new since you looked" on each row | core | Core | ✓ | |
+| 2.1 | Review Queue (Direct, Returns), Team Requests, Your Move, Waiting, Drafts, Following, Picked | core | Core | Built: drive `expect-rows`, shots | Sectioned `List` |
+| 2.2 | Sidebar Places with counts | app | Core | Built: Places with badges, ⌃⌘1–6; shots | Source list with badges |
+| 2.3 | "What's new since you looked" on each row | core | Core | Built: reason line on rows; shots | |
 | 2.4 | Filter bar: `repo:`, `author:`, `is:`, labels, words, exclusions | core | Core | words only | `.searchable` with tokens |
 | 2.5 | Sort and group (`sort:`, `group:`, group by repository) | core | Later | | |
 | 2.6 | Saved Searches (⌘1–9) | core, app | Later | | Sidebar section |
 | 2.7 | Snooze (presets, calendar, typed time) | core | Core | | Popover with date picker |
-| 2.8 | Dismiss, and undo | core | Core | | ⌘Z through `UndoManager` |
+| 2.8 | Dismiss, and undo | core | Core | Built: Dismiss, Undo and Redo; drive checks | ⌘Z through `UndoManager` |
 | 2.9 | Exclude a repository for a time; Only These Repositories | core | Later | | |
 | 2.10 | Marks: your own words on a pull request | core | Later | | Finder-tag style |
 | 2.11 | Stacks, including GitHub's, with `gh stack` links | core | Later | | |
@@ -43,10 +43,10 @@ The verdicts here are my suggestions, not decisions.
 
 | # | Feature | Engine | Verdict | POC | Native Mac note |
 |---|---|---|---|---|---|
-| 3.1 | Description as Markdown | app | Core | basic | A real Markdown view is needed: tables, images, code |
-| 3.2 | Conversation, with bots' comments hidden | core, forges | Core | | |
+| 3.1 | Description as Markdown | app | Core | Built: swift-markdown blocks; shots | A real Markdown view is needed: tables, images, code |
+| 3.2 | Conversation, with bots' comments hidden | core, forges | Core | Built: kept conversation, bots folded; shots (fresh fetch not run live) | |
 | 3.3 | Checks, each with its log | forges | Later | | |
-| 3.4 | Open in browser, copy link or branch | app | Core | open | Share menu |
+| 3.4 | Open in browser, copy link or branch | app | Core | Built: menu, Share; browser not opened in drives | Share menu |
 | 3.5 | Forge actions: comment, approve, request changes | forges | Core | | |
 | 3.6 | Forge actions: merge, auto-merge, update branch, close, reopen, draft, reviewers, labels | forges | Later | | |
 | 3.7 | Tabs, kept between runs | core, app | Change? | | Native window tabs may be enough |
@@ -81,7 +81,7 @@ The verdicts here are my suggestions, not decisions.
 
 | # | Feature | Engine | Verdict | POC | Native Mac note |
 |---|---|---|---|---|---|
-| 6.1 | Review a branch in a clone before it's a pull request (⌘O) | core | Core | ✓ | Open Recent |
+| 6.1 | Review a branch in a clone before it's a pull request (⌘O) | core | Core | Built: ⌘O, notes by keyboard; drive checks | Open Recent |
 | 6.2 | Rounds: send feedback to the agent writing it (`redpen poll`) | core, mcp | Later | | |
 | 6.3 | Resolve merge and rebase conflicts, with agent proposals | core, app (≈7,500 lines) | Later or Cut | | The largest single rebuild |
 
@@ -89,7 +89,7 @@ The verdicts here are my suggestions, not decisions.
 
 | # | Feature | Engine | Verdict | POC | Native Mac note |
 |---|---|---|---|---|---|
-| 7.1 | MCP server and `redpen` commands | mcp | Core | keeps working | Stays Rust |
+| 7.1 | MCP server and `redpen` commands | mcp | Core | Built: Red Pen’s binary serves the agent on the copy; one real message | Stays Rust |
 | 7.2 | Agent panel: a conversation per pull request | Typecase | Core | Built: `scripts/drive` with injected events (`agent-say`…) and one real message, shots light and dark | `.inspector`, ⌥⌘A; ⌘L composer, ⌘. stops |
 | 7.3 | Choice of agent, model, effort; ACP; your MCP servers | Typecase | Later | | |
 | 7.4 | Built-in and own Prompts | core | Later | Built: `cargo test` (prompts.rs), the `/` menu in a drive | Ask menu, ⌃⌥⌘1–5 |

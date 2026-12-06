@@ -130,39 +130,40 @@ final class AppModel {
         }
     }
 
-    /// Snoozes `pull`, or with no `snooze` Dismisses it, and moves the selection on to the row after it.
+    /// Snoozes `pull`, or with no `snooze` Dismisses it, and moves the selection on to the row after it. Undo takes
+    /// it off, and Redo puts the same hold back.
     func hold(_ pull: PullRow, _ snooze: Snooze?) async {
-        guard let engine else { return }
         let next = rowAfter(pull.key)
-        do {
-            try await engine.hold(pull, snooze)
-        } catch {
-            self.error = "\(error)"
-            return
-        }
-        let name = snooze == nil ? "Dismiss" : "Snooze"
-        undoManager?.registerUndo(withTarget: self) { model in
-            Task { @MainActor in await model.release(pull, snooze, name: name) }
-        }
-        undoManager?.setActionName(name)
+        guard await apply(hold: true, pull, snooze) else { return }
+        registerInverse(of: true, pull, snooze)
         if selectedPull == pull.key { selectedPull = next }
-        await reload()
     }
 
-    private func release(_ pull: PullRow, _ snooze: Snooze?, name: String) async {
-        guard let engine else { return }
+    /// Registers what undoes the hold (`held`) or the release just made. The inverse is registered before its own work
+    /// starts, while the undo manager is still undoing or redoing, so it's filed as the redo or the undo it is.
+    private func registerInverse(of held: Bool, _ pull: PullRow, _ snooze: Snooze?) {
+        undoManager?.registerUndo(withTarget: self) { model in
+            model.registerInverse(of: !held, pull, snooze)
+            Task { @MainActor in
+                await model.apply(hold: !held, pull, snooze)
+                if held { model.selectedPull = pull.key }
+            }
+        }
+        undoManager?.setActionName(snooze == nil ? "Dismiss" : "Snooze")
+    }
+
+    /// Holds or releases `pull` in the engine, then reads the lists again.
+    @discardableResult
+    private func apply(hold: Bool, _ pull: PullRow, _ snooze: Snooze?) async -> Bool {
+        guard let engine else { return false }
         do {
-            try await engine.release(pull.key)
+            if hold { try await engine.hold(pull, snooze) } else { try await engine.release(pull.key) }
         } catch {
             self.error = "\(error)"
-            return
+            return false
         }
-        undoManager?.registerUndo(withTarget: self) { model in
-            Task { @MainActor in await model.hold(pull, snooze) }
-        }
-        undoManager?.setActionName(name)
         await reload()
-        selectedPull = pull.key
+        return true
     }
 
     /// The row shown after `key`, or before it at the end, so a hold leaves something selected.

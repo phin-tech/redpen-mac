@@ -246,6 +246,8 @@ struct Driver: NSViewRepresentable {
                 return await agentStep(word, rest)
             case let word where word.hasPrefix("lists-"):
                 return await listsStep(word, rest)
+            case let word where DriverCommandSteps.words.contains(word):
+                return await commandStep(word, rest)
             case "menu-dump":
                 return menuDump(rest)
             case "app-state":

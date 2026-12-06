@@ -1,0 +1,119 @@
+//! Notes in ink on a diff's lines.
+
+use redpen_core::notes::{self, Ink, Lines, NewNote, Side};
+
+use crate::{Core, FfiError};
+
+#[derive(Debug, uniffi::Record)]
+pub struct DiffNote {
+    pub id: i64,
+    pub path: String,
+    /// The line it's shown under, on the old side or the new.
+    pub line: u32,
+    pub old_side: bool,
+    pub ink: String,
+    pub body: String,
+    pub by: String,
+}
+
+#[uniffi::export]
+impl Core {
+    /// The notes on `subject` that still have their code in `patch`, each where that code is now.
+    pub fn load_notes(
+        &self,
+        subject: String,
+        repo: String,
+        patch: String,
+    ) -> Result<Vec<DiffNote>, FfiError> {
+        Ok(self
+            .database()
+            .notes(&subject, &repo)?
+            .into_iter()
+            .filter_map(|note| {
+                let side = note.lines.map_or(Side::New, |lines| lines.side);
+                let lines = notes::place(&note, &notes::lines_of(&patch, &note.path, side))?;
+                Some(DiffNote {
+                    id: note.id,
+                    path: note.path,
+                    line: lines.end,
+                    old_side: lines.side == Side::Old,
+                    ink: note.ink.label().to_string(),
+                    body: note.body,
+                    by: note.by,
+                })
+            })
+            .collect())
+    }
+
+    /// Keeps a note of yours on one line, and says its id.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "UniFFI hands Swift these as named arguments"
+    )]
+    pub fn add_note(
+        &self,
+        subject: String,
+        repo: String,
+        head: String,
+        path: String,
+        line: u32,
+        old_side: bool,
+        code: String,
+        body: String,
+    ) -> Result<i64, FfiError> {
+        let side = if old_side { Side::Old } else { Side::New };
+        Ok(self.database().add_note(&NewNote {
+            repo,
+            pull: Some(subject),
+            head,
+            path,
+            lines: Some(Lines {
+                side,
+                start: line,
+                end: line,
+            }),
+            code,
+            ink: Ink::Note,
+            body,
+            by: "you".to_string(),
+            reply_to: None,
+            suggestion: None,
+            answers: None,
+        })?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const PATCH: &str = "diff --git a/src/a.rs b/src/a.rs
+--- a/src/a.rs
++++ b/src/a.rs
+@@ -1,2 +1,3 @@
+ fn a() {}
++fn b() {}
+ fn c() {}
+";
+
+    #[test]
+    fn a_note_added_on_a_line_is_found_on_it_again() {
+        let core = Core::in_memory();
+        let (subject, repo) = ("local:/clone#topic".to_string(), "o/r".to_string());
+        core.add_note(
+            subject.clone(),
+            repo.clone(),
+            "abc".into(),
+            "src/a.rs".into(),
+            2,
+            false,
+            "fn b() {}".into(),
+            "Why b?".into(),
+        )
+        .unwrap();
+        let notes = core.load_notes(subject, repo, PATCH.into()).unwrap();
+        assert_eq!(notes.len(), 1);
+        assert_eq!((notes[0].line, notes[0].old_side), (2, false));
+        assert_eq!(notes[0].body, "Why b?");
+    }
+}

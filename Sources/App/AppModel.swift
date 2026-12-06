@@ -80,8 +80,17 @@ final class AppModel {
     /// The window's, for Undo Snooze and Undo Dismiss; the view hands it over.
     @ObservationIgnored var undoManager: UndoManager?
 
-    private let database = ProcessInfo.processInfo.environment["REDPEN_DB"]
+    private let engine: Engine?
     private var loads = 0
+
+    init() {
+        do {
+            engine = try Engine.open()
+        } catch {
+            engine = nil
+            self.error = "\(error)"
+        }
+    }
 
     var place: Place {
         if case .place(let place) = destination { place } else { .everything }
@@ -108,12 +117,12 @@ final class AppModel {
     }
 
     func reload() async {
-        guard let database else {
-            error = "No data to read. Start the app with scripts/run, which copies Red Pen’s."
+        guard let engine else {
+            if error == nil { error = "No data to read. Start the app with scripts/run, which copies Red Pen’s." }
             return
         }
         do {
-            sections = try await Engine.queue(database)
+            sections = try await engine.queue()
             loaded = true
             error = nil
         } catch {
@@ -123,10 +132,10 @@ final class AppModel {
 
     /// Snoozes `pull`, or with no `snooze` Dismisses it, and moves the selection on to the row after it.
     func hold(_ pull: PullRow, _ snooze: Snooze?) async {
-        guard let database else { return }
+        guard let engine else { return }
         let next = rowAfter(pull.key)
         do {
-            try await Engine.hold(database, pull, snooze)
+            try await engine.hold(pull, snooze)
         } catch {
             self.error = "\(error)"
             return
@@ -141,9 +150,9 @@ final class AppModel {
     }
 
     private func release(_ pull: PullRow, name: String) async {
-        guard let database else { return }
+        guard let engine else { return }
         do {
-            try await Engine.release(database, pull.key)
+            try await engine.release(pull.key)
         } catch {
             self.error = "\(error)"
             return
@@ -164,8 +173,8 @@ final class AppModel {
     }
 
     func conversation(_ pull: PullRow) async -> [Said]? {
-        guard let database else { return nil }
-        return try? await Engine.conversation(database, pull)
+        guard let engine else { return nil }
+        return try? await engine.conversation(pull)
     }
 
     func chooseFolder() {
@@ -184,14 +193,14 @@ final class AppModel {
     }
 
     func loadChanges(_ folder: String) async {
-        guard let database else { return }
+        guard let engine else { return }
         loading = true
         defer { loading = false }
         do {
             let started = ContinuousClock.now
-            let (local, files) = try await Engine.changes(folder)
-            let notes = try await Engine.notes(database, local)
-            let tour = try await Engine.tour(database, local)
+            let (local, files) = try await engine.changes(folder)
+            let notes = try await engine.notes(local)
+            let tour = try await engine.tour(local)
             // Another folder may have been chosen while this one was read.
             guard destination == .local(folder) else { return }
             loads += 1
@@ -206,14 +215,14 @@ final class AppModel {
     }
 
     func addNote(path: String, line: DiffLine, body: String) async {
-        guard let database, var current = changes,
+        guard let engine, var current = changes,
               let number = line.new ?? line.old
         else { return }
         do {
-            try await Engine.addNote(
-                database, current.local, path: path, line: number,
+            try await engine.addNote(
+                current.local, path: path, line: number,
                 oldSide: line.new == nil, code: line.text, body: body)
-            current.notes = try await Engine.notes(database, current.local)
+            current.notes = try await engine.notes(current.local)
             loads += 1
             current.version = loads
             changes = current
@@ -236,52 +245,50 @@ final class AppModel {
     }
 }
 
-/// The engine's calls, each off the main thread: they read a database or run git.
-enum Engine {
-    @concurrent static func queue(_ database: String) async throws -> [QueueSection] {
-        try loadQueue(database: database)
+/// The engine's calls, each off the main thread: they read a database, run git or ask a Forge.
+struct Engine: Sendable {
+    let core: Core
+
+    /// The engine over the database `REDPEN_DB` names, which `scripts/run` makes a copy of Red Pen's.
+    static func open() throws -> Engine? {
+        guard let path = ProcessInfo.processInfo.environment["REDPEN_DB"] else { return nil }
+        return Engine(core: try Core.open(path: path))
     }
 
-    @concurrent static func changes(_ folder: String) async throws -> (LocalChanges, [DiffFile]) {
-        let local = try localChanges(folder: folder)
+    @concurrent func queue() async throws -> [QueueSection] {
+        try core.loadQueue()
+    }
+
+    @concurrent func changes(_ folder: String) async throws -> (LocalChanges, [DiffFile]) {
+        let local = try core.localChanges(folder: folder)
         return (local, parsePatch(patch: local.patch))
     }
 
-    @concurrent static func notes(_ database: String, _ local: LocalChanges) async throws -> [DiffNote] {
-        try loadNotes(database: database, subject: local.key, repo: local.repo, patch: local.patch)
+    @concurrent func notes(_ local: LocalChanges) async throws -> [DiffNote] {
+        try core.loadNotes(subject: local.key, repo: local.repo, patch: local.patch)
     }
 
-    @concurrent static func hold(_ database: String, _ pull: PullRow, _ snooze: Snooze?) async throws {
-        try holdPull(database: database, key: pull.key, place: pull.place, snooze: snooze)
+    @concurrent func hold(_ pull: PullRow, _ snooze: Snooze?) async throws {
+        try core.holdPull(key: pull.key, place: pull.place, snooze: snooze)
     }
 
-    @concurrent static func release(_ database: String, _ key: String) async throws {
-        try releasePull(database: database, key: key)
+    @concurrent func release(_ key: String) async throws {
+        try core.releasePull(key: key)
     }
 
-    @concurrent static func conversation(_ database: String, _ pull: PullRow) async throws -> [Said]? {
-        try loadConversation(database: database, key: pull.key, activity: pull.activity)
+    @concurrent func conversation(_ pull: PullRow) async throws -> [Said]? {
+        try core.loadConversation(key: pull.key, activity: pull.activity)
     }
 
-    @concurrent static func tour(_ database: String, _ local: LocalChanges) async throws -> TourView? {
-        try loadTour(database: database, subject: local.key, head: local.head, patch: local.patch)
+    @concurrent func tour(_ local: LocalChanges) async throws -> TourView? {
+        try core.loadTour(subject: local.key, head: local.head, patch: local.patch)
     }
 
-    @concurrent static func addNote(
-        _ database: String, _ local: LocalChanges, path: String, line: UInt32, oldSide: Bool,
-        code: String, body: String
+    @concurrent func addNote(
+        _ local: LocalChanges, path: String, line: UInt32, oldSide: Bool, code: String, body: String
     ) async throws {
-        _ = try RedPenAddNote(
-            database, local.key, local.repo, local.head, path, line, oldSide, code, body)
+        _ = try core.addNote(
+            subject: local.key, repo: local.repo, head: local.head, path: path, line: line,
+            oldSide: oldSide, code: code, body: body)
     }
-}
-
-/// The generated `addNote`, under a name `Engine.addNote` doesn't hide.
-private func RedPenAddNote(
-    _ database: String, _ subject: String, _ repo: String, _ head: String, _ path: String,
-    _ line: UInt32, _ oldSide: Bool, _ code: String, _ body: String
-) throws -> Int64 {
-    try addNote(
-        database: database, subject: subject, repo: repo, head: head, path: path, line: line,
-        oldSide: oldSide, code: code, body: body)
 }

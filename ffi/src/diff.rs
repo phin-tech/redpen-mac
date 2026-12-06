@@ -116,8 +116,7 @@ fn file(path: String, text: &str) -> DiffFile {
         match mark {
             '+' => {
                 file.added += 1;
-                file.lines
-                    .push(row(LineKind::Added, None, Some(new), rest));
+                file.lines.push(row(LineKind::Added, None, Some(new), rest));
                 new += 1;
             }
             '-' => {

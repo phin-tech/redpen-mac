@@ -1,14 +1,5 @@
 import SwiftUI
 
-extension FocusedValues {
-    /// The Saved Searches of the focused window, for the Go menu's ⌘1 to ⌘9.
-    @Entry var savedSearches: [SavedSearchRow]?
-    /// Whether the focused window can save its filter as a Saved Search.
-    @Entry var canSaveSearch: Bool?
-    /// Whether the focused window's lists are grouped by repository when a filter doesn't say.
-    @Entry var groupsByRepo: Bool?
-}
-
 /// The Saved Searches, under Places in the sidebar, each with how many pull requests it finds.
 struct SavedSearchesSection: View {
     let model: AppModel
@@ -21,15 +12,14 @@ struct SavedSearchesSection: View {
                     .help(search.query)
                     .tag(Destination.search(search.name))
                     .contextMenu {
-                        Button("Delete “\(search.name)”", systemImage: "trash") {
-                            Task { await model.deleteSearch(search.name) }
+                        if let delete = AppCommands.command("lists.delete-search") {
+                            CommandItem(command: delete, context: CommandContext(model: model, search: search.name), symbol: true)
                         }
                     }
             }
-            Button("Save Search…", systemImage: "plus") { model.lists.savingSearch = true }
+            CommandButton(id: "lists.save-search", model: model, symbol: "plus")
                 .buttonStyle(.plain)
                 .foregroundStyle(.secondary)
-                .disabled(model.filterText.isEmpty)
         }
     }
 }
@@ -241,84 +231,12 @@ struct UntilSheet: View {
     }
 }
 
-/// Keeping a pull request's repository out of the lists, in the row's menu and the Pull Request menu.
-struct RepoActions: View {
-    let model: AppModel
-    let pull: PullRow?
-
-    var body: some View {
-        Menu("Exclude the Repository", systemImage: "eye.slash") {
-            Button("For a Day") { exclude(.day) }
-            Button("For a Week") { exclude(.week) }
-            Button("For a Month") { exclude(.month) }
-            Button("For Good") { exclude(.good) }
-            Divider()
-            Button("Until…") {
-                if let pull { model.lists.choosing = .exclude(pull.repo) }
-            }
-        }
-        .disabled(pull == nil)
-        Button("Show Only This Repository", systemImage: "line.3.horizontal.decrease") {
-            if let pull { Task { await model.limit(to: [pull.repo]) } }
-        }
-        .disabled(pull == nil)
-        Button("Show Every Repository") { Task { await model.limit(to: []) } }
-    }
-
-    private func exclude(_ span: ExcludeSpan) {
-        if let pull { Task { await model.exclude(pull.repo, span) } }
-    }
-}
-
-/// The Go menu's Saved Searches, ⌘1 to ⌘9, from the focused window.
-struct SavedSearchItems: View {
-    let model: AppModel
-    @FocusedValue(\.savedSearches) private var searches
-    @FocusedValue(\.canSaveSearch) private var canSave
-
-    var body: some View {
-        Divider()
-        ForEach(Array((searches ?? []).prefix(9).enumerated()), id: \.element.name) { index, search in
-            Button(search.name) { model.destination = .search(search.name) }
-                .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")), modifiers: .command)
-        }
-        Button("Save Search…") { model.lists.savingSearch = true }
-            .keyboardShortcut("s", modifiers: [.command, .option])
-            .disabled(canSave != true)
-    }
-}
-
-/// View › Group by Repository, for when a filter doesn't say `group:`.
-struct GroupCommands: Commands {
-    let model: AppModel
-
-    var body: some Commands {
-        CommandGroup(after: .sidebar) {
-            GroupToggle(model: model)
-        }
-    }
-}
-
-private struct GroupToggle: View {
-    let model: AppModel
-    @FocusedValue(\.groupsByRepo) private var grouped
-
-    var body: some View {
-        Toggle("Group by Repository", isOn: Binding(
-            get: { grouped ?? false },
-            set: { grouped in Task { await model.setGroupByRepo(grouped) } }))
-    }
-}
-
 extension View {
-    /// The lists' sheets and what the menus read of them.
+    /// The lists' sheets.
     func listsSheets(_ model: AppModel) -> some View {
         self
             .sheet(isPresented: Bindable(model.lists).savingSearch) { SaveSearchSheet(model: model) }
             .sheet(item: Bindable(model.lists).choosing) { UntilSheet(model: model, choice: $0) }
-            .focusedSceneValue(\.savedSearches, model.lists.searches)
-            .focusedSceneValue(\.canSaveSearch, !model.filterText.isEmpty)
-            .focusedSceneValue(\.groupsByRepo, model.lists.groupByRepo)
             .task(id: model.filterText) { await model.refreshShown() }
     }
 }

@@ -40,12 +40,22 @@ works, so slices merge cleanly.
 
 - Driver steps go in a file of the slice's own (`Driver<Area>.swift`, as `DriverAgent.swift`), reached from
   `Driver.run` by one `case` on a prefix.
-- Keys: `KEYS.md` lists every key in use. Take free ones, add yours there, and put `shortcuts` in a drive, which
-  fails on a key used twice.
+- Commands: everything the app does from a menu, a key, a row's menu or the palette (⌘K) is an `AppCommand` in
+  `Sources/App/Commands/CommandList.swift`'s `AppCommands.all`, which makes the menus (`CommandViews.swift`), as
+  `../redpen`'s `COMMANDS` does. Don't write a menu `Button`; add a command:
+  - an `id` of its menu's word and what it does (`pull.snooze-later`), its `name`, and its `place` (menu, section,
+    submenu), in its menu's order in the list;
+  - a `key` that `KEYS.md` says is free, added there; `keywords` the palette finds it by;
+  - `isEnabled` (and `title`, `isOn`, `isShown` if it changes) and `run`, each given a `CommandContext`. `run` finds
+    what it acts on there when it runs (`context.pull` is the clicked row, else the selected one), never in anything
+    kept from when a menu was drawn: SwiftUI draws a menu bar item again only when its menu opens, so a captured
+    `PullRow` goes stale. A button elsewhere that does the same is a `CommandButton`, or calls `AppCommands.run`.
+  - `scripts/drive light "commands; shortcuts"` fails on a menu item that isn't a command, a command not in its menu,
+    a key that differs between them, or an id or key used twice; give it a state where your command shows.
 - Rust: `cargo fmt`, `cargo clippy --all-targets` with nothing reported, and a test for every exported call against
   `Core::in_memory()`, named as a sentence saying what it does.
 - Swift 6, strict concurrency. Native parts first: `List`, `Table`, `.searchable`, `.inspector`, `Settings`,
-  `CommandMenu` with keys, `UndoManager`, system colours. Everything reached by mouse is also a menu item.
+  menus from `AppCommands`, `UndoManager`, system colours. Everything reached by mouse is also a menu item.
 - Comments say why, in plain sentences.
 
 ## Done
@@ -65,13 +75,15 @@ A slice is done when every line here holds, and its report names any that doesn'
 - A SwiftUI `List` made before its rows arrive keeps one line's height per row; `QueueList` waits for the first load.
 - A button's `keyboardShortcut` arrives through `performKeyEquivalent`; the driver's `key cmd-…` sends it that way.
 - A hidden run's app is never active, so it has no key window: SwiftUI's own key handling (`onKeyPress`,
-  `onDeleteCommand`, `@FocusedValue` in menus) does nothing in a drive. Menu shortcuts and AppKit views' `keyDown` do
+  `onDeleteCommand`, `@FocusedValue`) does nothing in a drive. Menu shortcuts and AppKit views' `keyDown` do
   work. Check SwiftUI key handling in the foreground run Sam allows, listed in `KEYS.md`.
 - `REDPEN_FOREGROUND=1 scripts/drive …` runs in front, with Sam's OK: the script asks LaunchServices to bring the app
   forward (an app can't activate itself), and keys go through `NSApp.sendEvent`, as a keystroke does. `app-state`
   says whether it worked.
 - SwiftUI brings the menu bar's items up to date only when a menu opens, so an item's closure keeps what it was drawn
-  with: a key can act on the row selected before. Commands look up their target as they run. `menu-dump` opens a
+  with: a key can act on the row selected before. Commands look up their target as they run, and
+  `CommandMenus.refresh` does what opening every menu would before each ⌘ or ⌃ key reaches them (and in the driver's
+  `key`), so an item's dimming and title are current when its key is pressed, hidden runs included. `menu-dump` opens a
   menu's contents as clicking it would.
 - `scripts/live` is the only way a run reaches a Forge: an empty data folder given bender's Account on git.phin.tech,
   and Forge calls opened by `live-check` once it has seen no other Account.

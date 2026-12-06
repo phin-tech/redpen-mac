@@ -17,12 +17,12 @@ struct FileTree: View {
                         }
                         .tag(file.path)
                         .contextMenu {
-                            Button(viewed.contains(file.path) ? "Mark Not Viewed" : "Mark Viewed") {
-                                Task { await model.toggleViewed(file.path) }
-                            }
-                            Button("Copy Path") {
-                                NSPasteboard.general.clearContents()
-                                NSPasteboard.general.setString(file.path, forType: .string)
+                            // The Changes menu's commands, on the file clicked rather than the one selected.
+                            let context = CommandContext(model: model, file: file.path)
+                            ForEach(["changes.viewed", "changes.copy-path"], id: \.self) { id in
+                                if let command = AppCommands.command(id) {
+                                    CommandItem(command: command, context: context)
+                                }
                             }
                         }
                     }
@@ -185,9 +185,8 @@ struct PullChanges: View {
         }
         .toolbar {
             ToolbarItem {
-                Button("Review…", systemImage: "text.badge.checkmark") { model.openReview() }
+                CommandButton(id: "changes.review", model: model, symbol: "text.badge.checkmark")
                     .help("Post your review, with the notes added to it (⌘Return)")
-                    .disabled(!model.showsPullChanges)
             }
         }
         .sheet(isPresented: $model.reviewing.composingReview) {
@@ -283,94 +282,4 @@ struct ReviewSheet: View {
 private struct DraftAsk: Hashable {
     let summary: String
     let verdict: ReviewVerdict
-}
-
-/// What the Changes menu acts on, published by the window, since a menu doesn't follow the model as it changes.
-struct ReviewFocus {
-    let model: AppModel
-    let note: DiffNote?
-    let file: String?
-    let fileViewed: Bool
-    let hasChanges: Bool
-    let pullSelected: Bool
-    let reviewable: Bool
-}
-
-extension FocusedValues {
-    @Entry var reviewFocus: ReviewFocus?
-}
-
-extension View {
-    /// Publishes what the Changes menu acts on.
-    func reviewFocus(_ model: AppModel) -> some View {
-        let changes = model.changes
-        let file = model.reviewing.currentFile
-        let shown: Bool = switch model.destination {
-        case .local(let folder): changes?.folder == folder
-        default: model.showsPullChanges
-        }
-        let inPlace: Bool = if case .place = model.destination { true } else { false }
-        return focusedSceneValue(\.reviewFocus, ReviewFocus(
-            model: model, note: shown ? model.selectedNote : nil, file: shown ? file : nil,
-            fileViewed: file.map { changes?.viewed.contains($0) ?? false } ?? false,
-            hasChanges: shown, pullSelected: inPlace && model.pull != nil,
-            reviewable: model.showsPullChanges))
-    }
-}
-
-/// The Changes menu: what's shown of a pull request, notes and their inks, Viewed files, and the review.
-struct ReviewCommands: Commands {
-    @FocusedValue(\.reviewFocus) private var focus
-
-    var body: some Commands {
-        CommandMenu("Changes") {
-            Button("Show Description") { focus?.model.reviewing.showing = .description }
-                .keyboardShortcut("1", modifiers: [.command, .shift])
-                .disabled(focus?.pullSelected != true)
-            Button("Show Changes") { focus?.model.reviewing.showing = .changes }
-                .keyboardShortcut("2", modifiers: [.command, .shift])
-                .disabled(focus?.pullSelected != true)
-            // ⇧⌘3 would follow, but it's the Mac's screenshot.
-            Button("Show Checks") { focus?.model.reviewing.showing = .checks }
-                .keyboardShortcut("k", modifiers: [.command, .option])
-                .disabled(focus?.pullSelected != true)
-            Divider()
-            Button("Add Note") { focus?.model.reviewing.composeRequests += 1 }
-                .keyboardShortcut("n", modifiers: [.command, .option])
-                .disabled(focus?.hasChanges != true)
-            let note = focus?.note
-            Button(note?.resolved == true ? "Reopen Note" : "Resolve Note") { run(.resolve) }
-                .keyboardShortcut("r", modifiers: [.command, .option])
-                .disabled(note == nil)
-            Button(note?.promoted == true ? "Leave Out of Review" : "Add to Review") { run(.promote) }
-                .keyboardShortcut("p", modifiers: [.command, .option])
-                .disabled(note == nil || note?.kind == .house || note?.posted == true)
-            Menu("Ink") {
-                ForEach(NoteInk.allCases, id: \.self) { ink in
-                    Toggle(ink.title, isOn: Binding(get: { note?.kind == ink }, set: { _ in run(.ink(ink)) }))
-                        .keyboardShortcut(KeyEquivalent(ink.digit), modifiers: [.control, .option])
-                }
-            }
-            .disabled(note == nil)
-            Button("Delete Note") { run(.delete) }
-                .keyboardShortcut(.delete, modifiers: [.command, .option])
-                .disabled(note == nil)
-            Divider()
-            Button(focus?.fileViewed == true ? "Mark File Not Viewed" : "Mark File Viewed") {
-                guard let focus, let file = focus.file else { return }
-                Task { await focus.model.toggleViewed(file) }
-            }
-            .keyboardShortcut("v", modifiers: [.command, .option])
-            .disabled(focus?.file == nil)
-            Divider()
-            Button("Review…") { focus?.model.openReview() }
-                .keyboardShortcut(.return, modifiers: .command)
-                .disabled(focus?.reviewable != true)
-        }
-    }
-
-    private func run(_ action: NoteAction) {
-        guard let focus, let note = focus.note else { return }
-        Task { await focus.model.perform(action, on: note) }
-    }
 }

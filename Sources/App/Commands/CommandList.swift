@@ -1,0 +1,416 @@
+import AppKit
+import SwiftUI
+
+/// Every command, in one list, in each menu's order. The menu bar, the rows' menus, the toolbar buttons that do what a
+/// menu item does, and the command palette are all made from it; `commands` in a drive holds the menu bar to it.
+///
+/// To add one: put it here in its menu's order, with an id of the menu's word and what it does (`pull.copy-link`), a
+/// key that `KEYS.md` says is free, and `isEnabled` saying when it can run. `run` looks up what it acts on in the
+/// context it's given, never in anything kept from when the menu was drawn.
+@MainActor
+enum AppCommands {
+    static let all: [AppCommand] = app + file + edit + viewTop + view + pullRequest + go + ask + changes
+
+    static func command(_ id: String) -> AppCommand? { byID[id] }
+    private static let byID = Dictionary(all.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+
+    /// Runs the command `id` on the window's model now, as its menu item would.
+    static func run(_ id: String, _ model: AppModel) {
+        command(id)?.perform(in: CommandContext(model: model))
+    }
+
+    // MARK: The app menu, File and Edit
+
+    static let app: [AppCommand] = [
+        AppCommand(id: "app.add-account", name: "Add Account…", place: MenuPlace(spot: .app),
+                   keywords: ["github", "forgejo", "gitea", "token", "settings"]) { context in
+            context.model.preferences.pane = .accounts
+            context.model.preferences.addingAccount = true
+            CommandActions.openSettings?()
+        },
+    ]
+
+    static let file: [AppCommand] = [
+        AppCommand(id: "local.open", name: "Open Local Changes…", place: MenuPlace(spot: .file), key: CommandKey("o"),
+                   keywords: ["folder", "branch", "clone"]) { $0.model.chooseFolder() },
+        AppCommand(id: "local.reload", name: "Read the Local Changes Again", place: MenuPlace(spot: .file),
+                   keywords: ["reload", "refresh"],
+                   isEnabled: { if case .local = $0.model.destination { true } else { false } }) { context in
+            if case .local(let folder) = context.model.destination {
+                Task { await context.model.loadChanges(folder) }
+            }
+        },
+    ]
+
+    static let edit: [AppCommand] = [
+        AppCommand(id: "queue.find", name: "Find Pull Requests", place: MenuPlace(spot: .edit), key: CommandKey("f"),
+                   keywords: ["search", "filter"]) { $0.model.searchFocused = true },
+    ]
+
+    // MARK: View
+
+    static let viewTop: [AppCommand] = [
+        // Not dimmed while refreshing: a second refresh is ignored.
+        AppCommand(id: "queue.refresh", name: "Refresh", place: MenuPlace(spot: .viewTop), key: CommandKey("r"),
+                   keywords: ["fetch", "forge", "update"]) { context in Task { await context.model.refresh() } },
+        AppCommand(id: "queue.reload", name: "Read the Lists Again", place: MenuPlace(spot: .viewTop),
+                   key: CommandKey("r", [.command, .option]), keywords: ["reload"]) { context in
+            Task { await context.model.reload() }
+        },
+        AppCommand(id: "app.palette", name: "Command Palette…", place: MenuPlace(spot: .viewTop, section: 1),
+                   key: CommandKey("k"), keywords: ["commands", "search", "run", "jump"]) { context in
+            context.model.palette.open()
+        },
+    ]
+
+    static let view: [AppCommand] = [
+        AppCommand(id: "lists.group-by-repo", name: "Group by Repository", place: MenuPlace(spot: .view),
+                   keywords: ["sections"], isOn: { $0.model.lists.groupByRepo }) { context in
+            let grouped = !context.model.lists.groupByRepo
+            Task { await context.model.setGroupByRepo(grouped) }
+        },
+        AppCommand(id: "agent.toggle", name: "Show or Hide the Agent", place: MenuPlace(spot: .view),
+                   key: CommandKey("a", [.command, .option]), keywords: ["panel", "inspector", "chat"]) { context in
+            context.model.agent.shown.toggle()
+        },
+        // The toolbar's Tour toggle, with the inspector's own key on the Mac.
+        AppCommand(id: "changes.tour", name: "Show or Hide the Tour", place: MenuPlace(spot: .view),
+                   key: CommandKey("i", [.command, .option]), keywords: ["inspector", "diagram"],
+                   isEnabled: { if case .local = $0.model.destination { true } else { false } }) { context in
+            context.model.showsTour.toggle()
+        },
+        AppCommand(id: "diff.next-change", name: "Next Change", place: MenuPlace(spot: .view, section: 1),
+                   key: CommandKey(key: .downArrow, [.command, .control]), keywords: ["hunk", "diff"]) { context in
+            context.model.diff.ask(.nextChange)
+        },
+        AppCommand(id: "diff.previous-change", name: "Previous Change", place: MenuPlace(spot: .view, section: 1),
+                   key: CommandKey(key: .upArrow, [.command, .control]), keywords: ["hunk", "diff"]) { context in
+            context.model.diff.ask(.previousChange)
+        },
+        AppCommand(id: "diff.next-file", name: "Next File", place: MenuPlace(spot: .view, section: 1),
+                   key: CommandKey(key: .downArrow, [.command, .control, .option]), keywords: ["diff"]) { context in
+            context.model.diff.ask(.nextFile)
+        },
+        AppCommand(id: "diff.previous-file", name: "Previous File", place: MenuPlace(spot: .view, section: 1),
+                   key: CommandKey(key: .upArrow, [.command, .control, .option]), keywords: ["diff"]) { context in
+            context.model.diff.ask(.previousFile)
+        },
+        AppCommand(id: "diff.whitespace", name: "Hide Whitespace", place: MenuPlace(spot: .view, section: 1),
+                   key: CommandKey("w", [.command, .control]), keywords: ["spaces", "indentation", "diff"],
+                   isOn: { $0.model.diff.hidesWhitespace }) { context in
+            let hides = !context.model.diff.hidesWhitespace
+            Task { await context.model.setHidesWhitespace(hides) }
+        },
+    ]
+
+    // MARK: Pull Request
+
+    private static func pullCommand(
+        _ id: String, _ name: String, _ place: MenuPlace, key: CommandKey? = nil, keywords: [String] = [],
+        symbol: String? = nil, isShown: @escaping (CommandContext) -> Bool = { _ in true },
+        _ run: @escaping (CommandContext, PullRow) -> Void
+    ) -> AppCommand {
+        AppCommand(id: id, name: name, place: place, key: key, keywords: keywords, inRowMenu: true, symbol: symbol,
+                   isShown: isShown, isEnabled: { $0.pull != nil }) { context in
+            if let pull = context.pull { run(context, pull) }
+        }
+    }
+
+    private static func forge(_ id: String, _ name: String, section: Int, ask: ForgeAsk,
+                              keywords: [String] = []) -> AppCommand {
+        pullCommand(id, name, MenuPlace(spot: .pullRequest, submenu: "On the Forge", subsection: section),
+                    keywords: keywords + ["forge"]) { context, pull in context.model.ask(ask, about: pull) }
+    }
+
+    private static func forge(_ id: String, _ name: String, section: Int, action: ForgeAction,
+                              keywords: [String] = [], isShown: @escaping (CommandContext) -> Bool = { _ in true })
+        -> AppCommand {
+        pullCommand(id, name, MenuPlace(spot: .pullRequest, submenu: "On the Forge", subsection: section),
+                    keywords: keywords + ["forge"], isShown: isShown) { context, pull in
+            Task { await context.model.act(action, on: pull) }
+        }
+    }
+
+    private static let snooze = MenuPlace(spot: .pullRequest, section: 1, submenu: "Snooze")
+    private static func exclude(_ subsection: Int = 0) -> MenuPlace {
+        MenuPlace(spot: .pullRequest, section: 2, submenu: "Exclude the Repository", subsection: subsection)
+    }
+
+    static let pullRequest: [AppCommand] = [
+        pullCommand("pull.open-browser", "Open in Browser", MenuPlace(spot: .pullRequest),
+                    key: CommandKey("o", [.command, .option]), keywords: ["web", "github", "safari"], symbol: "safari") { _, pull in
+            CommandActions.open(pull.url)
+        },
+        pullCommand("pull.copy-link", "Copy Link", MenuPlace(spot: .pullRequest), keywords: ["url", "address"], symbol: "link") {
+            copy($1.url)
+        },
+        pullCommand("pull.copy-branch", "Copy Branch Name", MenuPlace(spot: .pullRequest),
+                    key: CommandKey("c", [.command, .shift]), keywords: ["git"],
+                    symbol: "arrow.triangle.branch") { copy($1.branch) },
+        // What this app can't do yet, the current one can.
+        pullCommand("pull.open-redpen", "Open in Red Pen", MenuPlace(spot: .pullRequest),
+                    keywords: ["gpui"], symbol: "arrow.up.forward.app") { _, pull in
+            if let escaped = pull.url.addingPercentEncoding(withAllowedCharacters: .alphanumerics) {
+                CommandActions.open("redpen:pull/\(escaped)")
+            }
+        },
+        forge("forge.comment", "Comment…", section: 0, ask: .comment),
+        forge("forge.approve", "Approve…", section: 0, ask: .approve, keywords: ["review", "lgtm"]),
+        forge("forge.request-changes", "Request Changes…", section: 0, ask: .requestChanges, keywords: ["review"]),
+        pullCommand("forge.squash", ForgeMerge.squash.menuTitle,
+                    MenuPlace(spot: .pullRequest, submenu: "On the Forge", subsection: 1), keywords: ["forge"]) {
+            $0.model.confirm(.squash, of: $1)
+        },
+        pullCommand("forge.merge", ForgeMerge.merge.menuTitle,
+                    MenuPlace(spot: .pullRequest, submenu: "On the Forge", subsection: 1), keywords: ["forge"]) {
+            $0.model.confirm(.merge, of: $1)
+        },
+        pullCommand("forge.rebase", ForgeMerge.rebase.menuTitle,
+                    MenuPlace(spot: .pullRequest, submenu: "On the Forge", subsection: 1),
+                    keywords: ["forge", "merge"]) { $0.model.confirm(.rebase, of: $1) },
+        pullCommand("forge.merge-when-ready", ForgeMerge.whenReady.menuTitle,
+                    MenuPlace(spot: .pullRequest, submenu: "On the Forge", subsection: 1),
+                    keywords: ["forge", "auto-merge"]) { $0.model.confirm(.whenReady, of: $1) },
+        forge("forge.update-branch", "Update Branch", section: 1, action: .updateBranch,
+              keywords: ["base", "rebase"]),
+        forge("forge.ready", "Mark Ready for Review", section: 2, action: .readyForReview, keywords: ["draft"],
+              isShown: { $0.pull?.draft == true }),
+        forge("forge.draft", "Convert to Draft", section: 2, action: .convertToDraft,
+              isShown: { $0.pull?.draft != true }),
+        forge("forge.reviewers", "Request Reviewers…", section: 2, ask: .reviewers),
+        forge("forge.add-labels", "Add Labels…", section: 2, ask: .addLabels),
+        forge("forge.remove-labels", "Remove Labels…", section: 2, ask: .removeLabels),
+        forge("forge.close", "Close…", section: 3, ask: .close),
+        forge("forge.reopen", "Reopen", section: 3, action: .reopen),
+        AppCommand(id: "checks.again", name: "Check Again", place: MenuPlace(spot: .pullRequest),
+                   keywords: ["ci", "status", "reload"], isEnabled: { $0.showsChecks }) { context in
+            if let pull = context.model.pull { Task { await context.model.loadChecks(pull) } }
+        },
+        AppCommand(id: "checks.log", name: "Read Check’s Log", place: MenuPlace(spot: .pullRequest),
+                   keywords: ["ci", "job", "output"], isEnabled: { context in
+                       let checks = context.model.checks
+                       return context.showsChecks && checks.selectedRow?.job != nil
+                           && checks.selected.map { checks.logs[$0] == nil } == true
+                   }) { context in Task { await context.model.readLog() } },
+        pullCommand("pull.snooze-later", "For 3 Hours", snooze, key: CommandKey("1", [.command, .option]),
+                    keywords: ["snooze", "later", "hide"]) { context, pull in
+            Task { await context.model.hold(pull, .later) }
+        },
+        pullCommand("pull.snooze-tomorrow", "Until Tomorrow", snooze, key: CommandKey("2", [.command, .option]),
+                    keywords: ["snooze", "hide"]) { context, pull in
+            Task { await context.model.hold(pull, .tomorrow) }
+        },
+        pullCommand("pull.snooze-monday", "Until Monday", snooze, key: CommandKey("3", [.command, .option]),
+                    keywords: ["snooze", "hide", "week"]) { context, pull in
+            Task { await context.model.hold(pull, .monday) }
+        },
+        pullCommand("pull.snooze-until", "Until…", snooze, key: CommandKey("4", [.command, .option]),
+                    keywords: ["snooze", "hide", "date", "time"]) { context, pull in
+            context.model.lists.choosing = .snooze(pull)
+        },
+        pullCommand("pull.dismiss", "Dismiss Until Something Happens", MenuPlace(spot: .pullRequest, section: 1),
+                    key: CommandKey(key: .delete), keywords: ["hide", "done"], symbol: "checkmark") { context, pull in
+            Task { await context.model.hold(pull, nil) }
+        },
+        pullCommand("repo.exclude-day", "For a Day", exclude(), keywords: ["exclude", "repository", "hide"]) {
+            context, pull in Task { await context.model.exclude(pull.repo, .day) }
+        },
+        pullCommand("repo.exclude-week", "For a Week", exclude(), keywords: ["exclude", "repository", "hide"]) {
+            context, pull in Task { await context.model.exclude(pull.repo, .week) }
+        },
+        pullCommand("repo.exclude-month", "For a Month", exclude(), keywords: ["exclude", "repository", "hide"]) {
+            context, pull in Task { await context.model.exclude(pull.repo, .month) }
+        },
+        pullCommand("repo.exclude-good", "For Good", exclude(), keywords: ["exclude", "repository", "hide"]) {
+            context, pull in Task { await context.model.exclude(pull.repo, .good) }
+        },
+        pullCommand("repo.exclude-until", "Until…", exclude(1), keywords: ["exclude", "repository", "hide"]) {
+            context, pull in context.model.lists.choosing = .exclude(pull.repo)
+        },
+        pullCommand("repo.only", "Show Only This Repository", MenuPlace(spot: .pullRequest, section: 2),
+                    keywords: ["filter", "limit"], symbol: "line.3.horizontal.decrease") { context, pull in
+            Task { await context.model.limit(to: [pull.repo]) }
+        },
+        AppCommand(id: "repo.every", name: "Show Every Repository", place: MenuPlace(spot: .pullRequest, section: 2),
+                   keywords: ["filter", "unlimit"], inRowMenu: true) { context in
+            Task { await context.model.limit(to: []) }
+        },
+    ]
+
+    // MARK: Go
+
+    static let go: [AppCommand] = Place.allCases.enumerated().map { index, place in
+        AppCommand(id: "go.\(place.rawValue)", name: place.title, place: MenuPlace(spot: .go),
+                   key: CommandKey(Character("\(index + 1)"), [.command, .control]), keywords: ["place", "list"]) {
+            $0.model.destination = .place(place)
+        }
+    } + [
+        AppCommand(id: "go.next", name: "Next Pull Request", place: MenuPlace(spot: .go, section: 1),
+                   key: CommandKey(key: .downArrow, [.command, .option]), keywords: ["down", "row"]) {
+            $0.model.selectAdjacent(1)
+        },
+        AppCommand(id: "go.previous", name: "Previous Pull Request", place: MenuPlace(spot: .go, section: 1),
+                   key: CommandKey(key: .upArrow, [.command, .option]), keywords: ["up", "row"]) {
+            $0.model.selectAdjacent(-1)
+        },
+    ] + (1...9).map { slot in
+        // A slot per ⌘1 to ⌘9, named for the Saved Search in it when it runs, as Red Pen's own `ask.own-1` are.
+        let search = { (context: CommandContext) in
+            context.model.lists.searches.count >= slot ? context.model.lists.searches[slot - 1] : nil
+        }
+        return AppCommand(id: "go.search-\(slot)", name: "Saved Search \(slot)", place: MenuPlace(spot: .go, section: 2),
+                          key: CommandKey(Character("\(slot)")), keywords: ["saved search"],
+                          title: { search($0)?.name }, isShown: { search($0) != nil }) { context in
+            if let found = search(context) { context.model.destination = .search(found.name) }
+        }
+    } + [
+        AppCommand(id: "lists.save-search", name: "Save Search…", place: MenuPlace(spot: .go, section: 2),
+                   key: CommandKey("s", [.command, .option]), keywords: ["filter", "keep"],
+                   isEnabled: { !$0.model.filterText.isEmpty }) { $0.model.lists.savingSearch = true },
+        AppCommand(id: "lists.delete-search", name: "Delete Saved Search", place: MenuPlace(spot: .go, section: 2),
+                   keywords: ["remove", "filter"], symbol: "trash",
+                   title: { $0.savedSearch.map { "Delete “\($0)”" } },
+                   isEnabled: { $0.savedSearch != nil }) { context in
+            if let name = context.savedSearch { Task { await context.model.deleteSearch(name) } }
+        },
+    ]
+
+    // MARK: Ask
+
+    /// The prompts of `scope`, in the engine's order: the slot `slot` is the `slot`th.
+    private static func prompt(_ context: CommandContext, _ scope: PromptScope, _ slot: Int) -> AgentPrompt? {
+        let prompts = context.model.agent.prompts.filter { $0.scope == scope }
+        return prompts.count >= slot ? prompts[slot - 1] : nil
+    }
+
+    static let ask: [AppCommand] = [
+        AppCommand(id: "agent.ask", name: "Ask the Agent…", place: MenuPlace(spot: .ask), key: CommandKey("l"),
+                   keywords: ["chat", "message", "composer"]) { $0.model.agent.focusComposer() },
+        AppCommand(id: "agent.stop", name: "Stop Answering", place: MenuPlace(spot: .ask), key: CommandKey("."),
+                   keywords: ["cancel", "agent"]) { context in
+            Task { await context.model.agent.stop(context.model.agentTopic) }
+        },
+        AppCommand(id: "agent.scope", name: "Switch between This Pull Request and All", place: MenuPlace(spot: .ask),
+                   key: CommandKey("0", [.command, .option]), keywords: ["agent", "conversation", "queue"]) {
+            $0.model.agent.aboutAll.toggle()
+        },
+    ] + (1...9).map { slot in
+        // The first five about a pull request have ⌃⌥⌘1 to 5, since ⌃⌘ and ⌥⌘ digits are taken.
+        AppCommand(id: "ask.pull-\(slot)", name: "Prompt \(slot) about the Pull Request",
+                   place: MenuPlace(spot: .ask, section: 1),
+                   key: slot <= 5 ? CommandKey(Character("\(slot)"), [.command, .option, .control]) : nil,
+                   keywords: ["ask", "agent", "prompt"], title: { prompt($0, .pull, slot)?.name },
+                   isShown: { prompt($0, .pull, slot) != nil }) { context in
+            if let found = prompt(context, .pull, slot) { context.model.agent.ask(found, pull: context.model.pull) }
+        }
+    } + (1...9).map { slot in
+        AppCommand(id: "ask.all-\(slot)", name: "Prompt \(slot) about All Pull Requests",
+                   place: MenuPlace(spot: .ask, section: 2), keywords: ["ask", "agent", "prompt", "queue"],
+                   title: { prompt($0, .queue, slot)?.name }, isShown: { prompt($0, .queue, slot) != nil }) { context in
+            if let found = prompt(context, .queue, slot) { context.model.agent.ask(found, pull: context.model.pull) }
+        }
+    }
+
+    /// The headings over the Ask menu's sections of prompts.
+    static let headings: [MenuSpot: [Int: String]] = [
+        .ask: [1: "About the Selected Pull Request", 2: "About All Pull Requests"],
+    ]
+
+    /// The pictures of the submenus, in a row's menu.
+    static let submenuSymbols = [
+        "On the Forge": "arrow.up.forward.square", "Snooze": "moon.zzz", "Exclude the Repository": "eye.slash",
+    ]
+
+    // MARK: Changes
+
+    private static func noteCommand(
+        _ id: String, _ name: String, _ place: MenuPlace, key: CommandKey? = nil, keywords: [String] = [],
+        title: @escaping (DiffNote) -> String? = { _ in nil },
+        isEnabled: @escaping (DiffNote) -> Bool = { _ in true },
+        isOn: ((DiffNote?) -> Bool)? = nil,
+        _ action: NoteAction
+    ) -> AppCommand {
+        AppCommand(id: id, name: name, place: place, key: key, keywords: keywords + ["note"],
+                   title: { $0.note.flatMap(title) }, isEnabled: { $0.note.map(isEnabled) ?? false },
+                   isOn: isOn.map { isOn in { isOn($0.note) } }) { context in
+            if let note = context.note { Task { await context.model.perform(action, on: note) } }
+        }
+    }
+
+    private static func show(_ showing: PullShowing, _ key: CommandKey) -> AppCommand {
+        AppCommand(id: "changes.show-\(showing.rawValue)", name: "Show \(showing.title)",
+                   place: MenuPlace(spot: .changes), key: key, keywords: ["pull request", "tab"],
+                   isEnabled: { $0.pullInList }) { $0.model.reviewing.showing = showing }
+    }
+
+    static let changes: [AppCommand] = [
+        show(.description, CommandKey("1", [.command, .shift])),
+        show(.changes, CommandKey("2", [.command, .shift])),
+        // ⇧⌘3 would follow, but it's the Mac's screenshot.
+        show(.checks, CommandKey("k", [.command, .option])),
+        AppCommand(id: "changes.note", name: "Add Note", place: MenuPlace(spot: .changes, section: 1),
+                   key: CommandKey("n", [.command, .option]), keywords: ["comment", "line"],
+                   isEnabled: { $0.showsChanges }) { $0.model.reviewing.composeRequests += 1 },
+        // ⌥⌘R would match, but Read the Lists Again had it first, and the Mac gives a key to one item only.
+        noteCommand("changes.resolve", "Resolve Note", MenuPlace(spot: .changes, section: 1),
+                    key: CommandKey("e", [.command, .option]), keywords: ["reopen", "done"],
+                    title: { $0.resolved ? "Reopen Note" : nil }, .resolve),
+        noteCommand("changes.promote", "Add to Review", MenuPlace(spot: .changes, section: 1),
+                    key: CommandKey("p", [.command, .option]), keywords: ["promote", "post"],
+                    title: { $0.promoted ? "Leave Out of Review" : nil },
+                    isEnabled: { $0.kind != .house && !$0.posted }, .promote),
+    ] + NoteInk.allCases.map { ink in
+        noteCommand("changes.ink-\(ink)", ink.title,
+                    MenuPlace(spot: .changes, section: 1, submenu: "Ink"),
+                    key: CommandKey(ink.digit, [.control, .option]), keywords: ["ink", "kind"],
+                    isOn: { $0?.kind == ink }, .ink(ink))
+    } + [
+        noteCommand("changes.delete-note", "Delete Note", MenuPlace(spot: .changes, section: 1),
+                    key: CommandKey(key: .delete, [.command, .option]), keywords: ["remove"], .delete),
+        AppCommand(id: "changes.viewed", name: "Mark File Viewed", place: MenuPlace(spot: .changes, section: 2),
+                   key: CommandKey("v", [.command, .option]), keywords: ["seen", "done", "file"],
+                   title: { context in
+                       context.targetFile.flatMap { context.model.changes?.viewed.contains($0) == true
+                           ? "Mark File Not Viewed" : nil }
+                   },
+                   isEnabled: { $0.targetFile != nil }) { context in
+            if let file = context.targetFile { Task { await context.model.toggleViewed(file) } }
+        },
+        AppCommand(id: "changes.copy-path", name: "Copy Path", place: MenuPlace(spot: .changes, section: 2),
+                   keywords: ["file", "name"], isEnabled: { $0.targetFile != nil }) { context in
+            if let file = context.targetFile { copy(file) }
+        },
+        AppCommand(id: "changes.review", name: "Review…", place: MenuPlace(spot: .changes, section: 3),
+                   key: CommandKey(key: .return), keywords: ["post", "submit", "approve"],
+                   isEnabled: { $0.model.showsPullChanges }) { $0.model.openReview() },
+    ]
+}
+
+/// What commands do outside the model: opening a link, and Settings, which only a view can open.
+@MainActor
+enum CommandActions {
+    /// Set by the window as it opens, from its environment.
+    static var openSettings: (() -> Void)?
+
+    /// Opens a link in its app; a driven run never does, since it would open a browser or Red Pen.
+    static func open(_ link: String) {
+        if Driver.isDriving {
+            FileHandle.standardError.write(Data("would open \(link)\n".utf8))
+            return
+        }
+        if let url = URL(string: link) { NSWorkspace.shared.open(url) }
+    }
+}
+
+extension AppModel {
+    /// Selects the pull request `offset` rows from the selected one, or the first, staying within the lists shown.
+    func selectAdjacent(_ offset: Int) {
+        let keys = visibleSections.flatMap(\.pulls).map(\.key)
+        guard !keys.isEmpty else { return }
+        guard let selected = selectedPull, let at = keys.firstIndex(of: selected) else {
+            selectedPull = offset > 0 ? keys.first : keys.last
+            return
+        }
+        selectedPull = keys[min(max(at + offset, 0), keys.count - 1)]
+    }
+}

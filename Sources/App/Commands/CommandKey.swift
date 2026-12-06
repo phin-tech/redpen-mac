@@ -11,7 +11,7 @@ struct CommandKey: Hashable, Sendable {
         self.modifiers = modifiers
     }
 
-    init(_ key: KeyEquivalent, _ modifiers: EventModifiers = .command) {
+    init(key: KeyEquivalent, _ modifiers: EventModifiers = .command) {
         self.init(key.character, modifiers)
     }
 
@@ -58,9 +58,19 @@ struct CommandKey: Hashable, Sendable {
 /// The menu bar, as SwiftUI keeps it.
 @MainActor
 enum CommandMenus {
+    /// What the menus' items read so that `refresh` can make SwiftUI draw them again: they read the model too, but a
+    /// menu that hasn't changed isn't drawn again on its own.
+    static let clock = Clock()
+
+    @MainActor @Observable
+    final class Clock {
+        var tick = 0
+    }
+
     /// Brings every menu's items up to date, as opening each would. SwiftUI redraws a menu bar item only when its menu
     /// opens, so without this a key equivalent meets the item as it was last drawn: dimmed, or with an old title.
     static func refresh() {
+        clock.tick += 1
         func update(_ menu: NSMenu) {
             menu.delegate?.menuNeedsUpdate?(menu)
             menu.update()

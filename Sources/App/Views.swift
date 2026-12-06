@@ -39,10 +39,7 @@ struct RootView: View {
                 }
             }
         }
-        .focusedSceneValue(\.selectedPull, model.pull)
         .toolbar { FetchStatus(model: model) }
-        .reviewFocus(model)
-        .checksFocus(model)
         .listsSheets(model)
         .task { await model.reload() }
         .onAppear { model.undoManager = undoManager }
@@ -74,7 +71,7 @@ struct Sidebar: View {
                         .help(folder)
                         .tag(Destination.local(folder))
                 }
-                Button("Open Folder…", systemImage: "plus") { model.chooseFolder() }
+                CommandButton(id: "local.open", model: model, title: "Open Folder…", symbol: "plus")
                     .buttonStyle(.plain)
                     .foregroundStyle(.secondary)
             }
@@ -93,14 +90,10 @@ struct QueueList: View {
                         PullRowView(pull: pull)
                             .tag(pull.key)
                             .swipeActions(edge: .trailing) {
-                                Button("Dismiss", systemImage: "checkmark") {
-                                    Task { await model.hold(pull, nil) }
-                                }
-                                .tint(.green)
-                                Button("Snooze", systemImage: "moon.zzz") {
-                                    Task { await model.hold(pull, .tomorrow) }
-                                }
-                                .tint(.indigo)
+                                Button("Dismiss", systemImage: "checkmark") { run("pull.dismiss", on: pull) }
+                                    .tint(.green)
+                                Button("Snooze", systemImage: "moon.zzz") { run("pull.snooze-tomorrow", on: pull) }
+                                    .tint(.indigo)
                             }
                     }
                 } header: {
@@ -110,11 +103,9 @@ struct QueueList: View {
         }
         .listStyle(.inset)
         .contextMenu(forSelectionType: String.self) { keys in
+            // The Pull Request menu's commands, on the row clicked, which may not be the one selected.
             if let pull = model.sections.flatMap(\.pulls).first(where: { keys.contains($0.key) }) {
-                PullActions(pull: pull)
-                ForgeMenu(model: model, pull: pull)
-                Divider()
-                HoldActions(model: model, pull: pull)
+                CommandMenuContent(spot: .pullRequest, context: CommandContext(model: model, row: pull), rowMenu: true)
             }
         }
         .searchable(text: $model.search, tokens: Bindable(model.lists).tokens, isPresented: $model.searchFocused,
@@ -149,7 +140,12 @@ struct QueueList: View {
 
 extension QueueList {
     fileprivate func dismissSelected() {
-        if let pull = model.pull { Task { await model.hold(pull, nil) } }
+        AppCommands.run("pull.dismiss", model)
+    }
+
+    /// Runs a command on `pull`, the row swiped, rather than the one selected.
+    fileprivate func run(_ id: String, on pull: PullRow) {
+        AppCommands.command(id)?.perform(in: CommandContext(model: model, row: pull))
     }
 }
 
@@ -223,70 +219,9 @@ extension Color {
     }
 }
 
-struct PullActions: View {
-    let pull: PullRow?
-    @Environment(\.openURL) private var openURL
-
-    var body: some View {
-        Button("Open in Browser", systemImage: "safari") {
-            if let pull, let url = URL(string: pull.url) { openURL(url) }
-        }
-        .keyboardShortcut("o", modifiers: [.command, .option])
-        .disabled(pull == nil)
-        Button("Copy Link", systemImage: "link") {
-            if let pull { copy(pull.url) }
-        }
-        .disabled(pull == nil)
-        Button("Copy Branch Name", systemImage: "arrow.triangle.branch") {
-            if let pull { copy(pull.branch) }
-        }
-        .keyboardShortcut("c", modifiers: [.command, .shift])
-        .disabled(pull == nil)
-        // What this app can't do yet, the current one can.
-        Button("Open in Red Pen", systemImage: "arrow.up.forward.app") {
-            let allowed = CharacterSet.alphanumerics
-            if let pull, let escaped = pull.url.addingPercentEncoding(withAllowedCharacters: allowed),
-               let url = URL(string: "redpen:pull/\(escaped)") {
-                openURL(url)
-            }
-        }
-        .disabled(pull == nil)
-    }
-}
-
 func copy(_ text: String) {
     NSPasteboard.general.clearContents()
     NSPasteboard.general.setString(text, forType: .string)
-}
-
-/// Snooze and Dismiss, in the row's menu and the Pull Request menu.
-struct HoldActions: View {
-    let model: AppModel
-    let pull: PullRow?
-
-    var body: some View {
-        Menu("Snooze", systemImage: "moon.zzz") {
-            Button("For 3 Hours") { hold(.later) }
-                .keyboardShortcut("1", modifiers: [.command, .option])
-            Button("Until Tomorrow") { hold(.tomorrow) }
-                .keyboardShortcut("2", modifiers: [.command, .option])
-            Button("Until Monday") { hold(.monday) }
-                .keyboardShortcut("3", modifiers: [.command, .option])
-            Button("Until…") { if let pull { model.lists.choosing = .snooze(pull) } }
-                .keyboardShortcut("4", modifiers: [.command, .option])
-        }
-        .disabled(pull == nil)
-        Button("Dismiss Until Something Happens", systemImage: "checkmark") { hold(nil) }
-            .keyboardShortcut(.delete, modifiers: .command)
-            .disabled(pull == nil)
-        Divider()
-        RepoActions(model: model, pull: pull)
-    }
-
-    private func hold(_ snooze: Snooze?) {
-        guard let pull else { return }
-        Task { await model.hold(pull, snooze) }
-    }
 }
 
 struct PullDetail: View {
@@ -327,9 +262,7 @@ struct PullDetail: View {
         .background(Color(nsColor: .textBackgroundColor))
         .toolbar {
             ToolbarItemGroup {
-                Button("Open in Browser", systemImage: "safari") {
-                    if let url = URL(string: pull.url) { NSWorkspace.shared.open(url) }
-                }
+                CommandButton(id: "pull.open-browser", model: model)
                 if let url = URL(string: pull.url) {
                     ShareLink(item: url, subject: Text(pull.title))
                 }
@@ -437,15 +370,11 @@ struct ChangesDetail: View {
             }
         }
         .toolbar {
-            Toggle("Tour", systemImage: "map", isOn: $model.showsTour)
-                // The inspector's own key on the Mac.
-                .keyboardShortcut("i", modifiers: [.command, .option])
+            // View › Show or Hide the Tour, ⌥⌘I, as a toggle.
+            Toggle("Tour", systemImage: "map", isOn: Binding(
+                get: { model.showsTour }, set: { _ in AppCommands.run("changes.tour", model) }))
                 .help("Show or hide the agent's tour of these changes")
-            Button("Reload", systemImage: "arrow.clockwise") {
-                if case .local(let folder) = model.destination {
-                    Task { await model.loadChanges(folder) }
-                }
-            }
+            CommandButton(id: "local.reload", model: model, title: "Reload", symbol: "arrow.clockwise")
         }
     }
 }

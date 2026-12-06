@@ -178,7 +178,7 @@ struct ChecksView: View {
         }
         .toolbar {
             ToolbarItem {
-                Button("Check Again", systemImage: "arrow.clockwise") { Task { await model.loadChecks(pull) } }
+                Button("Check Again", systemImage: "arrow.clockwise") { AppCommands.run("checks.again", model) }
                     .help("Ask the Forge for the checks again")
                     .disabled(state.loading)
             }
@@ -263,45 +263,5 @@ private struct CheckDetail: View {
         } else {
             ContentUnavailableView("No Check Selected", systemImage: "checklist")
         }
-    }
-}
-
-/// What the Pull Request menu's check items act on, published by the window.
-struct ChecksFocus {
-    let model: AppModel
-    let pull: PullRow?
-    let canReadLog: Bool
-}
-
-extension FocusedValues {
-    @Entry var checksFocus: ChecksFocus?
-}
-
-extension View {
-    /// Publishes what the check items in the Pull Request menu act on.
-    func checksFocus(_ model: AppModel) -> some View {
-        let shown = model.reviewing.showing == .checks && model.checks.key == model.pull?.key
-        let row = shown ? model.checks.selectedRow : nil
-        return focusedSceneValue(\.checksFocus, ChecksFocus(
-            model: model, pull: shown ? model.pull : nil,
-            canReadLog: row?.job != nil && model.checks.selected.map { model.checks.logs[$0] == nil } == true))
-    }
-}
-
-/// Check Again and Read Log, in the Pull Request menu, while the checks are shown.
-struct CheckItems: View {
-    @FocusedValue(\.checksFocus) private var focus
-
-    var body: some View {
-        Button("Check Again") {
-            guard let focus, let pull = focus.pull else { return }
-            Task { await focus.model.loadChecks(pull) }
-        }
-        .disabled(focus?.pull == nil)
-        Button("Read Check’s Log") {
-            guard let focus else { return }
-            Task { await focus.model.readLog() }
-        }
-        .disabled(focus?.canReadLog != true)
     }
 }

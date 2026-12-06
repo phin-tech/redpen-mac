@@ -69,7 +69,7 @@ The verdicts here are my suggestions, not decisions.
 | # | Feature | Engine | Verdict | POC | Native Mac note |
 |---|---|---|---|---|---|
 | 5.1 | Notes on lines, which follow their code | core | Built (pull requests too) | ✓ one line | Notes keyed by `PullRow.key` at `pull_head`. Checked: `pull-patch`, `show changes`, `note-in`, `expect-notes` |
-| 5.2 | Inks: Wrong, Consider, Note, House; replies, resolve, edit | core | Built, less replies and editing words | shown | Each ink its colour; ink chosen in the composer (⌃⌥1–4) and the Changes menu; resolve (⌥⌘R), delete (⌥⌘⌫, ⌫), undoable. Checked: `act`, `expect-note`, undo/redo; Rust tests |
+| 5.2 | Inks: Wrong, Consider, Note, House; replies, resolve, edit | core | Built, less replies and editing words | shown | Each ink its colour; ink chosen in the composer (⌃⌥1–4) and the Changes menu; resolve (⌥⌘E: ⌥⌘R was Read the Lists Again’s too, and never reached it), delete (⌥⌘⌫, ⌫), undoable. Checked: `act`, `expect-note`, undo/redo; Rust tests |
 | 5.3 | Promote notes and post a review (⌘Return) | core, forges | Built, never posted live | | Sheet: verdict, summary, notes in it. `Core::post_review` wraps `redpen_forges::post_review`; what goes and on which lines is Rust-tested; a driven run refuses to post. Checked: `review`, `expect-draft`, `post-review` (refused), `cancel-review` |
 | 5.4 | Forge review comments on their lines; draft Answers | core, forges | Comments built; Answers Later | | Comments from the kept conversation, placed by their code: Rust-tested only, as the data copy has none |
 | 5.5 | Suggested changes | core | Later | | |
@@ -106,7 +106,8 @@ The verdicts here are my suggestions, not decisions.
 | 8.1 | Menu bar extra with a count; global shortcut | app | Built (no shortcut) | | `MenuBarExtra`: Review Queue count, first 5, Refresh, Settings. Hidden in drives; `expect-menubar` checks its count, its look is unverified |
 | 8.2 | Settings window | app, Typecase | Built | | `Settings` scene: General, Accounts, Agent, Reviewing; drive `settings`/`settings-shot`, `set-refresh`/`expect-refresh` |
 | 8.3 | Themes, text size | app, Typecase | Change | | System colours and accent; no themes |
-| 8.4 | Command palette (⌘K) | Typecase | Later | | The Help menu already searches menus |
+| 8.4 | Command palette (⌘K) | Typecase | Built | | View › Command Palette… (⌘K): every command that can run now, fuzzy by title, keyword or menu, with its menu and key, those run lately first; `#` lists the pull requests to go to. ↑↓ Return Escape checked in a foreground drive; `palette…` steps and shots hidden |
+| 8.4a | One list of commands for menus, keys, rows' menus and the palette (`commands.rs`'s `COMMANDS`) | app | Built | | `Commands/CommandList.swift`, `AppCommands.all`: each command finds what it acts on when it runs, so a key never acts on a row it was drawn with (foreground drive: ⌥⌘1 snoozes the selected row, menu opened first or not). Drive `commands` holds the menu bar to the list (no stray item, keys match, no id or key twice); `menu-tree` |
 | 8.5 | Open With: your own commands | core | Later | | |
 | 8.6 | Hooks | core, app | Later | | |
 | 8.7 | `redpen:` links and the browser extension | core, app | Later | | |

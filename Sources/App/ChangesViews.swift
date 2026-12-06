@@ -97,8 +97,14 @@ struct ChangesPane: View {
             act: { action, note in Task { await model.perform(action, on: note) } },
             toggleViewed: { path in Task { await model.toggleViewed(path) } })
         .inspector(isPresented: $model.showsTour) {
-            TourPanel(tour: changes.tour) { model.go(to: $0) }
+            TourPanel(tour: changes.tour,
+                      threads: changes.subject.pull == nil ? nil : TourThreads(model: model, changes: changes)) {
+                model.go(to: $0)
+            }
                 .inspectorColumnWidth(min: 300, ideal: 380, max: 560)
+        }
+        .sheet(isPresented: Bindable(model.agent.validating).asking) {
+            ValidateSheet(model: model, changes: changes, validating: model.agent.validating, setup: model.agent.setup)
         }
         .alert("Couldn’t Do That", isPresented: Binding(
             get: { model.reviewing.problem != nil }, set: { if !$0 { model.reviewing.problem = nil } })

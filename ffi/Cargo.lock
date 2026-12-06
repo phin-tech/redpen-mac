@@ -1291,6 +1291,7 @@ dependencies = [
  "jiff",
  "redpen-core",
  "redpen-forges",
+ "redpen-mcp",
  "serde_json",
  "thiserror",
  "toml",
@@ -1326,6 +1327,17 @@ dependencies = [
  "serde_json",
  "tracing",
  "ureq",
+]
+
+[[package]]
+name = "redpen-mcp"
+version = "0.11.7"
+dependencies = [
+ "jiff",
+ "redpen-core",
+ "redpen-forges",
+ "serde_json",
+ "typecase-agent",
 ]
 
 [[package]]

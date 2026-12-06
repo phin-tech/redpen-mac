@@ -13,6 +13,7 @@ use redpen_core::database::Database;
 mod accounts;
 mod actions;
 mod agent;
+mod agent_settings;
 mod conversation;
 mod diff;
 mod following;
@@ -28,11 +29,18 @@ mod queue;
 mod review;
 mod settings;
 mod stacks;
+mod specialists;
 mod tour;
+mod tour_thread;
+mod validate;
 
 pub use accounts::{AccountRow, ForgeKind};
 pub use actions::{ForgeAction, MergeWay};
 pub use agent::{AgentEvent, AgentLine, AgentListener, AgentSession};
+pub use agent_settings::{
+    AgentSetup, ChosenModel, FoundApp, McpServerRow, OfferedChoice, OfferedKind, OfferedSetting,
+    SpecialistRow, SpecialistsPlan,
+};
 pub use conversation::{Said, SaidKind};
 pub use diff::{DiffFile, DiffLine, LineKind, Span, SpanKind, ignore_whitespace, parse_patch};
 pub use following::FollowRow;
@@ -49,7 +57,10 @@ pub use prompts::{AgentPrompt, PromptScope};
 pub use queue::{CheckState, PullLabel, PullMark, PullRow, PullStack, QueueSection, SectionKind};
 pub use review::{ForgeComment, NoteInk, RemovedNote, ReviewComment, ReviewDraft, ReviewVerdict};
 pub use settings::{AgentChoice, AgentOption, ExcludedRepo, SettingsRecord};
+pub use specialists::{SpecialistsListener, SpecialistsRun};
 pub use tour::{NodeChange, TourDiagram, TourEdge, TourNode, TourStop, TourView};
+pub use tour_thread::TourSaid;
+pub use validate::{CommentSaid, ValidateWhat, Validated, stop_validators};
 
 uniffi::setup_scaffolding!();
 

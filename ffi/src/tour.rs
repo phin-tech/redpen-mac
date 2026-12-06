@@ -8,6 +8,8 @@ use crate::{Core, FfiError};
 /// A tour an agent made of the changes, as the native app shows it.
 #[derive(uniffi::Record)]
 pub struct TourView {
+    /// Changes with each tour made, and names its thread.
+    pub id: i64,
     pub title: String,
     pub summary: String,
     pub watch_out: Vec<String>,
@@ -96,6 +98,7 @@ impl Core {
             })
             .collect();
         Ok(Some(TourView {
+            id: tour.id,
             title: tour.title,
             summary: tour.summary,
             watch_out: tour.watch_out,

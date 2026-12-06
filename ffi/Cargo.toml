@@ -19,6 +19,8 @@ path = "src/bin/bindgen.rs"
 [dependencies]
 redpen-core = { path = "../../redpen/crates/core" }
 redpen-forges = { path = "../../redpen/crates/forges" }
+# Validate a Comment and Review It with Specialists run as `redpen review` runs them.
+redpen-mcp = { path = "../../redpen/crates/mcp" }
 anyhow = "1"
 typecase-dates = { git = "https://git.phin.tech/sam/typecase.git", tag = "v0.30.3" }
 typecase-query = { git = "https://git.phin.tech/sam/typecase.git", tag = "v0.30.3" }

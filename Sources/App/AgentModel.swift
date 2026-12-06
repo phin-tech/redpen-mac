@@ -65,6 +65,8 @@ final class AgentThread {
     @ObservationIgnored var used = 0
     /// Stopped short, it'll still say it's done with the answer it was giving, which is let pass.
     @ObservationIgnored var hushed = false
+    /// When its file was last read, to read it again when something else adds to it (`AgentExtras.swift`).
+    @ObservationIgnored var stamp: Int64 = 0
 
     init(topic: String?) { self.topic = topic }
 
@@ -85,24 +87,36 @@ final class AgentModel {
     /// Not watched: each conversation is, and a view asking for one that isn't there yet makes it as it draws.
     @ObservationIgnored private(set) var threads: [String?: AgentThread] = [:]
 
-    /// Red Pen's binary, which serves the agent its tools; without it nothing is started. `REDPEN_BINARY` names one
-    /// (`scripts/run` builds `../redpen`'s); otherwise the `redpen` command, or the installed app's own.
-    let binary: String? = {
+    /// Red Pen's binary, which serves the agent its tools; without it nothing is started.
+    let binary = AgentModel.redpenBinary
+    /// `REDPEN_BINARY` names one (`scripts/run` builds `../redpen`'s); otherwise the `redpen` command, or the installed
+    /// app's own.
+    static let redpenBinary: String? = {
         if let named = ProcessInfo.processInfo.environment["REDPEN_BINARY"] { return named.isEmpty ? nil : named }
         guard !Driver.isDriving else { return nil }
         let home = FileManager.default.homeDirectoryForCurrentUser.path(percentEncoded: false)
         return ["\(home).local/bin/redpen", "/Applications/Red Pen.app/Contents/MacOS/Red Pen"]
             .first { FileManager.default.isExecutableFile(atPath: $0) }
     }()
+    /// Settings › Agent and Apps, the specialists, the validators and the tour's threads (`AgentSetup.swift`,
+    /// `AgentReviews.swift`, `TourThreads.swift`).
+    let setup: AgentSetupModel
+    let specialists: SpecialistsModel
+    let validating: ValidateModel
+    let tourThread: TourThreadModel
     /// What starts an agent on a topic; the driver puts a stand-in here to check the panel with no agent.
     var starter: (@Sendable (String?, AgentFeed) async throws -> any AgentTalk)?
     /// How many agents are kept running at once; the least recently talked to of the idle ones ends first.
     private let kept = 3
     private var uses = 0
-    private let engine: Engine?
+    let engine: Engine?
 
     init(engine: Engine?) {
         self.engine = engine
+        setup = AgentSetupModel(engine: engine)
+        specialists = SpecialistsModel(engine: engine, binary: Self.redpenBinary)
+        validating = ValidateModel(engine: engine, binary: Self.redpenBinary)
+        tourThread = TourThreadModel(engine: engine)
         if let engine, let binary {
             starter = { topic, feed in try await engine.startAgent(topic, binary: binary, feed) }
         }
@@ -126,6 +140,7 @@ final class AgentModel {
         threads[topic] = thread
         if let engine {
             Task {
+                thread.stamp = await engine.transcriptStamp(topic)
                 let kept = await engine.agentTranscript(topic)
                 // Anything heard while it was read goes after it.
                 thread.said = kept + thread.said

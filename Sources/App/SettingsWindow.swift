@@ -4,7 +4,7 @@ import SwiftUI
 
 /// The Settings window's panes, in the order its toolbar shows them.
 enum SettingsPane: String, CaseIterable {
-    case general, accounts, agent, reviewing
+    case general, accounts, agent, apps, reviewing
 }
 
 /// What the Settings window shows and changes: the settings file's settings, the Accounts, and Open at Login, which
@@ -167,9 +167,12 @@ struct SettingsWindow: View {
             AccountsPane(preferences: preferences, model: model)
                 .tabItem { Label("Accounts", systemImage: "person.crop.circle") }
                 .tag(SettingsPane.accounts)
-            AgentPane(preferences: preferences)
+            AgentSettingsPane(preferences: preferences, setup: model.agent.setup)
                 .tabItem { Label("Agent", systemImage: "sparkles") }
                 .tag(SettingsPane.agent)
+            AppsSettingsPane(setup: model.agent.setup)
+                .tabItem { Label("Apps", systemImage: "puzzlepiece.extension") }
+                .tag(SettingsPane.apps)
             ReviewingPane(preferences: preferences)
                 .tabItem { Label("Reviewing", systemImage: "text.magnifyingglass") }
                 .tag(SettingsPane.reviewing)
@@ -372,33 +375,6 @@ struct AddAccountSheet: View {
             working = false
             if problem == nil { dismiss() }
         }
-    }
-}
-
-struct AgentPane: View {
-    @Bindable var preferences: Preferences
-
-    var body: some View {
-        Form {
-            Section {
-                Picker("Agent", selection: Binding(
-                    get: { preferences.settings?.agent ?? .claude },
-                    set: { agent in preferences.change { $0.agent = agent } }
-                )) {
-                    ForEach(preferences.agents, id: \.choice) { option in
-                        Text(option.ready ? option.label : "\(option.label) (choose one in Red Pen first)")
-                            .tag(option.choice)
-                            .selectionDisabled(!option.ready)
-                    }
-                }
-            } footer: {
-                Text("The coding agent the Agent panel talks to. It’s started fresh for the next conversation.")
-                    .foregroundStyle(.secondary)
-            }
-            ErrorFooter(preferences: preferences)
-        }
-        .formStyle(.grouped)
-        .fixedSize(horizontal: false, vertical: true)
     }
 }
 

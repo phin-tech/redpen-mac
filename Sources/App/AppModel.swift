@@ -119,6 +119,7 @@ final class AppModel {
         preferences = Preferences(engine: engine)
         agent = AgentModel(engine: engine)
         error = failure
+        agent.wire(to: self)
     }
 
     var place: Place {
@@ -250,13 +251,18 @@ struct Engine: Sendable {
     /// The engine over the folder of data `REDPEN_DATA` names (`scripts/run` and the drives give a copy), or else
     /// Red Pen's own, `~/.config/redpen`, shared with the GPUI app. A scripted run never falls back to it.
     static func open() throws -> Engine? {
-        if let folder = ProcessInfo.processInfo.environment["REDPEN_DATA"] {
-            return Engine(core: try Core.open(folder: folder))
+        let folder: String
+        if let named = ProcessInfo.processInfo.environment["REDPEN_DATA"] {
+            folder = named
+        } else {
+            guard !Driver.isDriving else { return nil }
+            let home = FileManager.default.homeDirectoryForCurrentUser.appending(path: ".config/redpen")
+            try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+            folder = home.path(percentEncoded: false)
         }
-        guard !Driver.isDriving else { return nil }
-        let folder = FileManager.default.homeDirectoryForCurrentUser.appending(path: ".config/redpen")
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        return Engine(core: try Core.open(folder: folder.path(percentEncoded: false)))
+        // Every `redpen` the agents run reads this data: the specialists' collector is given only what this app has.
+        setenv("REDPEN_SETTINGS", "\(folder)/settings.toml", 1)
+        return Engine(core: try Core.open(folder: folder))
     }
 
     @concurrent func queue() async throws -> [QueueSection] {

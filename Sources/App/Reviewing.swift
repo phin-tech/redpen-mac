@@ -386,7 +386,7 @@ extension AppModel {
     /// Posts your review to the Forge, as you. A driven run never does: it may show the sheet and cancel it.
     func postReview(summary: String, verdict: ReviewVerdict) async {
         guard let engine, let subject = changes?.subject, let key = subject.pull, !reviewing.posting else { return }
-        if Driver.refusesForge {
+        if Driver.refusesWrite(to: Driver.repo(ofKey: key)) {
             reviewing.said = "A driven run never posts to a Forge."
             return
         }

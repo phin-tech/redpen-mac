@@ -169,7 +169,7 @@ extension AppModel {
     private func onForge(_ action: ForgeAction, _ pull: PullRow) async -> Bool {
         guard let engine, !forge.busy else { return false }
         forge.problem = nil
-        if Driver.refusesForge {
+        if Driver.refusesWrite(to: pull.repo) {
             forge.problem = "A driven run never acts on a Forge, so \(pull.repo)#\(pull.number) was left as it was."
             log("refused on the Forge: \(action)")
             return false

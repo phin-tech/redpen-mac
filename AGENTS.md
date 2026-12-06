@@ -88,7 +88,9 @@ A slice is done when every line here holds, and its report names any that doesn'
   `CommandMenus.refresh` does what opening every menu would before each ⌘ or ⌃ key reaches them (and in the driver's
   `key`), so an item's dimming and title are current when its key is pressed, hidden runs included. `menu-dump` opens a
   menu's contents as clicking it would.
-- `scripts/live` is the only way a run reaches a Forge: an empty data folder given bender's Account on git.phin.tech,
-  and Forge calls opened by `live-check` once it has seen no other Account.
+- `scripts/live github|forgejo` is the only way a run reaches a Forge: an empty data folder given one Account
+  (`gh`'s on GitHub, bender's on git.phin.tech), reads opened by `live-check` once it has seen no other, and writes
+  only to the sandbox repository (`sam-phinizy/redpen-sandbox`, `bender/redpen-sandbox`), since a refresh lists the
+  Account's real pull requests too. Ask Sam before a live run.
 - Hidden captures show no vibrancy: the sidebar draws black. That's the capture, not the app.
 - A generated Swift name can clash with one of ours: the generated `Core` methods are called through `engine.core`.

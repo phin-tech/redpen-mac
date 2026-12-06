@@ -5,22 +5,34 @@ import Synchronization
 ///
 /// - `REDPEN_FOREGROUND=1`: the window is on screen and the app active, so the keys SwiftUI handles itself, and menus
 ///   that follow the key window, can be checked. Forge calls are still refused.
-/// - `REDPEN_LIVE=1`: Forge calls are allowed, but only after `live-check` has found that every Account is bender's on
-///   git.phin.tech, a sandbox where nothing is Sam's. `live-account` adds that Account to an empty data folder, from
-///   the token in `REDPEN_LIVE_TOKEN`. Run it through `scripts/live`, never on a copy of Sam's data.
+/// - `REDPEN_LIVE=1`: Forge calls are allowed once `live-check` has found that the only Account is the sandbox's
+///   (`REDPEN_LIVE_ACCOUNT`, `host/login`), and writes only to the sandbox repository (`REDPEN_LIVE_REPO`,
+///   `owner/name`), since refreshing lists the Account's real pull requests too. `live-account` adds that Account to
+///   an empty data folder. Run it through `scripts/live`, never on a copy of Sam's data.
 extension Driver {
     static var inForeground: Bool { ProcessInfo.processInfo.environment["REDPEN_FOREGROUND"] == "1" }
     static var wantsLive: Bool { ProcessInfo.processInfo.environment["REDPEN_LIVE"] == "1" }
 
-    /// The sandbox's host and the only login a live run may act as.
-    static let sandboxHost = "git.phin.tech"
-    static let sandboxLogin = "bender"
+    /// The one Account a live run may have, as `host/login`, and the one repository it may write to.
+    static var liveAccount: String? { ProcessInfo.processInfo.environment["REDPEN_LIVE_ACCOUNT"] }
+    static var liveRepo: String? { ProcessInfo.processInfo.environment["REDPEN_LIVE_REPO"] }
 
-    /// Set once `live-check` has seen bender's Account alone; never set without `REDPEN_LIVE`.
+    /// Set once `live-check` has seen the sandbox's Account alone; never set without `REDPEN_LIVE`.
     static let liveChecked = Atomic<Bool>(false)
 
-    /// Whether a Forge call is refused: in every scripted run but a live one whose Accounts were checked.
+    /// Whether a Forge read is refused: in every scripted run but a live one whose Accounts were checked.
     static var refusesForge: Bool { isDriving && !liveChecked.load(ordering: .acquiring) }
+
+    /// Whether a write to `repo` is refused: as a read is, and in a live run anywhere but the sandbox repository.
+    static func refusesWrite(to repo: String) -> Bool {
+        refusesForge || (isDriving && repo != liveRepo)
+    }
+
+    /// The repository in a pull request's key, `account:owner/name#number`.
+    static func repo(ofKey key: String) -> String {
+        let afterAccount = key.split(separator: ":", maxSplits: 1).last.map(String.init) ?? key
+        return String(afterAccount.split(separator: "#").first ?? "")
+    }
 }
 
 extension Driver.Probe {
@@ -84,21 +96,34 @@ extension Driver.Probe {
             guard let accounts = try? await engine.accounts(), accounts.isEmpty else {
                 return fail("live-account wants a data folder with no Accounts")
             }
-            guard let token = ProcessInfo.processInfo.environment["REDPEN_LIVE_TOKEN"], !token.isEmpty else {
-                return fail("no REDPEN_LIVE_TOKEN")
-            }
             do {
-                let added = try await engine.addAccount(.forgejo, Driver.sandboxHost, token)
+                let added: AccountRow
+                if Driver.liveAccount?.hasPrefix("github.com/") == true {
+                    added = try await engine.addGhAccount()
+                } else {
+                    guard let token = ProcessInfo.processInfo.environment["REDPEN_LIVE_TOKEN"], !token.isEmpty,
+                          let host = Driver.liveAccount?.split(separator: "/").first
+                    else { return fail("no REDPEN_LIVE_TOKEN or REDPEN_LIVE_ACCOUNT") }
+                    added = try await engine.addAccount(.forgejo, String(host), token)
+                }
                 say("added \(added.login)@\(added.host)")
             } catch {
                 return fail("couldn't add the sandbox Account: \(error)")
             }
         case "live-check":
+            guard let want = Driver.liveAccount, let repo = Driver.liveRepo, !repo.isEmpty else {
+                return fail("live-check wants REDPEN_LIVE_ACCOUNT and REDPEN_LIVE_REPO")
+            }
             guard let accounts = try? await engine.accounts(), !accounts.isEmpty else { return fail("no Accounts") }
-            let all = accounts.allSatisfy { $0.host == Driver.sandboxHost && $0.login == Driver.sandboxLogin }
-            guard all else { return fail("an Account isn't bender's on \(Driver.sandboxHost): staying offline") }
+            guard accounts.allSatisfy({ "\($0.host)/\($0.login)" == want }) else {
+                return fail("an Account isn't \(want): staying offline")
+            }
             Driver.liveChecked.store(true, ordering: .releasing)
-            say("live: Forge calls allowed, as \(Driver.sandboxLogin)@\(Driver.sandboxHost) only")
+            say("live: reads as \(want), writes to \(repo) only")
+        case "live-expect-refused", "live-expect-allowed":
+            // Asks the guard about a repository without writing to it.
+            let refused = Driver.refusesWrite(to: rest)
+            check(refused == (word == "live-expect-refused"), "writes to \(rest) \(refused ? "refused" : "allowed")")
         default:
             return fail("no step \(word)")
         }

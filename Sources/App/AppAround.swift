@@ -208,9 +208,25 @@ final class Around {
         await engine?.setHooksOn(!Driver.isDriving)
         await loadHotkey(register: !Driver.isDriving && !Examples.running)
         await loadOpenWith()
+        announce()
         let waiting = Around.waiting
         Around.waiting = []
         for url in waiting { await follow(url, outside: true, in: model) }
+    }
+
+    /// Says Red Pen is here to the other apps on this Mac, with Red Pen's own binary as the server they give their
+    /// agents, as the GPUI app does at launch. Not while showing made-up pull requests, nor in a scripted run unless
+    /// it's given a folder of its own (`REDPEN_APPS`), which leave nothing behind; and not without the binary.
+    func announce(as program: String? = AgentModel.redpenBinary) {
+        let ownFolder = ProcessInfo.processInfo.environment["REDPEN_APPS"] != nil
+        guard !Examples.running, !Driver.isDriving || ownFolder, let program else { return }
+        do {
+            try announceApp(program: program)
+            AppLog.shared.info("announced to the other apps, as \(program)")
+            lastSaid = "announced"
+        } catch {
+            AppLog.shared.warning(said(error))
+        }
     }
 
     /// Shows the main window and brings the app forward, as the shortcut and the menu bar extra do.
@@ -302,7 +318,13 @@ final class Around {
         case .pull(let repo, let number, let key):
             bringForward()
             guard let key else {
-                tell("\(repo)#\(number) isn’t in your lists. Refresh, or pick it in Red Pen.")
+                // As the GPUI app does: one not in the lists is picked, which at worst lists it until it's
+                // dismissed. It's picked by the link's own words, which keep the address's host; the sheet stays up
+                // to say why, if it can't be.
+                let named = url.absoluteString.components(separatedBy: "pull/").dropFirst().joined(separator: "pull/")
+                model.picks = PickState(asking: true, text: named.removingPercentEncoding ?? "\(repo)#\(number)")
+                await model.sendPick()
+                lastSaid = "picking \(repo)#\(number)"
                 return
             }
             select(key, in: model)

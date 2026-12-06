@@ -8,9 +8,11 @@ of `../redpen/CONTEXT.md`, and how the GPUI app does a feature is its `AGENTS.md
 
 These protect Sam's real data and accounts; each has no exception.
 
-- The app runs only on a copy of the data: `.data/` (made by `scripts/run --fresh`) or the throwaway copy
+- What you run works on a copy of the data: `.data/` (made by `scripts/run --fresh`) or the throwaway copy
   `scripts/drive` makes. Open `~/.config/redpen/data.sqlite` read-only and only to copy it, with
-  `sqlite3 "file:…?mode=ro" ".backup …"`: `Core.open` migrates whatever it's given.
+  `sqlite3 "file:…?mode=ro" ".backup …"`: `Core.open` migrates whatever it's given. Only Sam's installed app
+  (`/Applications/Red Pen Native.app`, his choice) opens `~/.config/redpen` itself; the app picks its folder in
+  `Engine.open()` (`REDPEN_DATA`, else none while driving, else `~/.config/redpen`).
 - Forge writes (posting a review, comments, merging, any `redpen_forges::act` or `post_review`) are built and
   unit-tested with no network. Run them against a Forge only when Sam asks for that run. Forge reads (refresh, a
   pull request's diff) run only when Sam runs the app himself; drives and tests stay offline.
@@ -20,15 +22,21 @@ These protect Sam's real data and accounts; each has no exception.
 ## Layout
 
 - `ffi/`: the `redpen-ffi` crate. `lib.rs` holds `Core`, one object over a data folder (`data.sqlite`,
-  `settings.toml`, `conversations/`), and `FfiError`. Each area is a module with its own records and an
-  `#[uniffi::export] impl Core` block: `queue`, `holds`, `notes`, `tour`, `conversation`, `local`, `diff`, `forge`,
-  `agent`. Records are flat and shaped as a view shows them; the core's types stay on the Rust side.
-- `Sources/App/`: the app. `AppModel.swift` (state, and `Engine`, which makes every `Core` call off the main thread
-  with `@concurrent`), `Views.swift` (window, sidebar, lists, pull request), `DiffView.swift` (the diff, one
-  `NSTableView` drawing its own rows), `TourPanel.swift` (DottieKit, from `../dottie`), `MarkdownView.swift`
-  (swift-markdown), `Driver.swift` (scripted, hidden runs).
+  `settings.toml`, `conversations/`), and `FfiError`, and lists the modules: one per area, each with its own records
+  and an `#[uniffi::export] impl Core` block. Records are flat and shaped as a view shows them; the core's types stay
+  on the Rust side. What `../redpen` keeps in its app crate is ported here (`hooks.rs`, `open_with.rs`, `cli.rs`,
+  `examples.rs`), since `../redpen` isn't edited from this repo.
+- `Sources/App/`: the app. Each file opens with a doc comment saying what it is. The ones the rest hang on:
+  `AppModel.swift` (state, and `Engine`, which makes every `Core` call off the main thread with `@concurrent`),
+  `Views.swift` (the window: `RootView`'s split view, the one `.toolbar`), `DiffView.swift` (the diff, one
+  `NSTableView` drawing its own rows), `Commands/CommandList.swift` (every command), `Driver.swift` (scripted runs,
+  each slice's steps in a `Driver<Area>.swift`).
 - `scripts/build` prints the app's binary, and only when the build worked. `scripts/run` runs it on `.data/`, with
   `REDPEN_BINARY` (Red Pen's own, built from `../redpen`) serving the agent its tools on the same copy.
+- `scripts/drives/<slice>.sh` prints a slice's drive steps (given the appearance and the repo), and `scripts/check`
+  runs the lints, tests and build, then every drive hidden in light and dark, logs in `build/drives/`. The clones
+  drives read are made by `scripts/look-fixture`, `notes-fixture` (both by `check`) and `local-fixture` (by the
+  `rounds` and `conflicts` steps).
 
 ## A slice
 
@@ -67,7 +75,8 @@ A slice is done when every line here holds, and its report names any that doesn'
 
 - `cd ffi && cargo clippy --all-targets && cargo test` pass, with no warnings.
 - `scripts/build` prints a binary.
-- A `scripts/drive` run exercises the slice with `expect-…` checks and passes, and shots of it in `light` and `dark`
+- The slice has a drive, `scripts/drives/<slice>.sh`, exercising it with `expect-…` checks, and `scripts/check`
+  passes with it: every other slice's drive still passing. Its shots in `light` and `dark`
   (`shot build/shots/<name>-light.png`) have been looked at, at the window's real size.
 - `FEATURES.md`'s row says `Built`, with how it was checked.
 - It's committed.
@@ -93,4 +102,15 @@ A slice is done when every line here holds, and its report names any that doesn'
   only to the sandbox repository (`sam-phinizy/redpen-sandbox`, `bender/redpen-sandbox`), since a refresh lists the
   Account's real pull requests too. Ask Sam before a live run.
 - Hidden captures show no vibrancy: the sidebar draws black. That's the capture, not the app.
+- A hidden run's windows must stay off every screen, or they flash on Sam's: macOS keeps an edge of a titled window
+  on screen and SwiftUI moves the main window back as its content resizes. `Driver.keepOffScreen` and `DriverWindows`
+  make every window see-through and put it back off screen before it's drawn; a step that opens a window checks it
+  with `expect-ui-offscreen` (or `expect-conflicts-offscreen`).
+- `REDPEN_EXAMPLES` being set at all runs the made-up pull requests: set it only for that run.
+- SwiftUI rebuilds a window's whole toolbar whenever the view declaring `.toolbar` draws again, which made keying
+  through the lists slow. The toolbar is declared once, on `RootView`, and its items are views that read the model
+  themselves; the split view's columns are views of their own, so a selection doesn't redraw the root. Keep new
+  toolbar items there. `time-redraw <select|show|checks|resize|nothing> <n>` (`DriverPerf.swift`) times a redraw.
+- An undoable action registered after an `await` joins whatever undo group the event left open; register through
+  `registerUndo(name, undo:, redo:)` (`Reviewing.swift`), which closes each in a group of its own.
 - A generated Swift name can clash with one of ours: the generated `Core` methods are called through `engine.core`.

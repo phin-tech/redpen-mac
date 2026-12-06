@@ -124,6 +124,30 @@ fn offered(setting: Setting) -> OfferedSetting {
     }
 }
 
+/// Says Red Pen is here, for the other apps on this Mac (Corkboard, Microfiche) to find, as the GPUI app's `apps.rs`
+/// does as it starts: its server is `program mcp`, Red Pen's own binary, and its command line `redpen`. It's
+/// announced as `redpen`, the GPUI app's own name, since it's the same server over the same data either way; whichever
+/// started last is the one written. A driven run announces into `REDPEN_APPS`, never the shared folder.
+#[uniffi::export]
+pub fn announce_app(program: String) -> Result<(), FfiError> {
+    let folder = std::env::var_os("REDPEN_APPS").map(PathBuf::from);
+    announce_into(folder.as_deref(), &program)
+}
+
+fn announce_into(folder: Option<&std::path::Path>, program: &str) -> Result<(), FfiError> {
+    let server = typecase_agent::Server::new("redpen", program).args(["mcp"]);
+    let app = Announced::new("redpen", "Red Pen", &server).cli("redpen");
+    match folder {
+        Some(folder) => discovery::announce_in(folder, &app),
+        None => discovery::announce(&app),
+    }
+    .map_err(|error| {
+        FfiError::Other(format!(
+            "Red Pen couldn't say it's here to the other apps: {error}"
+        ))
+    })
+}
+
 /// The other apps announced on this Mac. A driven run is given a folder of made-up ones (`REDPEN_APPS`), so it never
 /// depends on what's installed here.
 pub(crate) fn found_apps() -> Vec<Announced> {
@@ -427,6 +451,26 @@ mod tests {
             "{:?}",
             wrong.problems
         );
+    }
+
+    #[test]
+    fn red_pen_announces_its_own_binary_as_the_redpen_server_for_the_other_apps() {
+        let folder =
+            std::env::temp_dir().join(format!("redpen-ffi-announce-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        let program = std::env::current_exe().unwrap();
+        announce_into(Some(&folder), &program.to_string_lossy()).unwrap();
+        let found = discovery::found_in(&folder, "corkboard");
+        assert_eq!(found.len(), 1);
+        assert_eq!(
+            (found[0].id.as_str(), found[0].title.as_str()),
+            ("redpen", "Red Pen")
+        );
+        assert_eq!(found[0].command, program.to_string_lossy());
+        assert_eq!(found[0].args, ["mcp"]);
+        assert_eq!(found[0].cli.as_deref(), Some("redpen"));
+        assert!(discovery::found_in(&folder, "redpen").is_empty());
+        let _ = std::fs::remove_dir_all(&folder);
     }
 
     #[test]

@@ -84,6 +84,8 @@ pub struct RemovedNote {
     pub answers: Option<u64>,
     pub resolved: bool,
     pub promoted: bool,
+    /// Whether its words had been edited, so it's put back saying Edited.
+    pub edited: bool,
 }
 
 /// A comment of your review on lines of a file.
@@ -292,10 +294,11 @@ impl Core {
             answers: note.answers,
             resolved: note.resolved.is_some(),
             promoted: note.promoted,
+            edited: note.edited,
         })
     }
 
-    /// Puts a deleted note back, resolved and promoted as it was, and says its new id.
+    /// Puts a deleted note back, resolved, promoted and edited as it was, and says its new id.
     pub fn restore_note(&self, note: RemovedNote) -> Result<i64, FfiError> {
         let database = self.database();
         let lines = match (note.start, note.end) {
@@ -306,6 +309,17 @@ impl Core {
             }),
             _ => None,
         };
+        // The database counts edits, so one more puts back the word Edited. A note on no pull request's changes and
+        // not House ink would be moved by it, so it's left as it is.
+        let edited = note
+            .edited
+            .then(|| {
+                note.pull
+                    .clone()
+                    .or((note.ink == NoteInk::House).then(String::new))
+            })
+            .flatten()
+            .map(|subject| (subject, note.body.clone(), note.ink));
         let id = database.add_note(&NewNote {
             repo: note.repo,
             pull: note.pull,
@@ -325,6 +339,9 @@ impl Core {
         }
         if note.promoted {
             database.promote_note(id, true)?;
+        }
+        if let Some((subject, body, ink)) = edited {
+            database.edit_note(id, &body, ink.into(), &subject)?;
         }
         Ok(id)
     }

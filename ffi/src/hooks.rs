@@ -510,4 +510,41 @@ pub(crate) mod tests {
             "snoozed 3\ndismissed\n"
         );
     }
+
+    #[test]
+    fn marking_and_unmarking_run_their_hooks_once_for_each_mark() {
+        let core = scratch_core("hooks-marks", "");
+        let id = account(&core);
+        let marked = pull(id, 4);
+        core.database()
+            .cache_pulls(id, std::slice::from_ref(&marked))
+            .unwrap();
+        let marker = core.folder.join("marked");
+        std::fs::write(
+            core.hooks_file(),
+            format!(
+                "[[hook]]\non = \"marked\"\nrun = \"echo $REDPEN_EVENT $REDPEN_MARK of $REDPEN_MARKS >> '{0}'\"\n\n\
+                 [[hook]]\non = \"unmarked\"\nrun = \"echo $REDPEN_EVENT $REDPEN_MARK >> '{0}'\"\n",
+                marker.display()
+            ),
+        )
+        .unwrap();
+        core.set_hooks_on(true);
+        core.toggle_mark(marked.key(), "blocked".into()).unwrap();
+        core.toggle_mark(marked.key(), "ask ana".into()).unwrap();
+        core.toggle_mark(marked.key(), "blocked".into()).unwrap();
+        let had = core.unmark_all(marked.key()).unwrap();
+        core.put_marks(marked.key(), had).unwrap();
+        for _ in 0..100 {
+            if std::fs::read_to_string(&marker).is_ok_and(|text| text.lines().count() == 5) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert_eq!(
+            std::fs::read_to_string(&marker).unwrap(),
+            "marked blocked of blocked\nmarked ask-ana of blocked ask-ana\nunmarked blocked\n\
+             unmarked ask-ana\nmarked ask-ana of ask-ana\n"
+        );
+    }
 }

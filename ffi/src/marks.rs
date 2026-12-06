@@ -1,7 +1,7 @@
 //! Marks: your own words on a pull request, several to one, kept in the database by its key. The usual ones are the
 //! core's `MARKS`; any other word typed is kept as `mark_word` writes it, so `mark:` in the filter finds it.
 
-use redpen_core::{MARKS, mark_said, mark_word};
+use redpen_core::{Event, MARKS, mark_said, mark_word};
 
 use crate::queue::PullMark;
 use crate::{Core, FfiError};
@@ -35,7 +35,7 @@ impl Core {
     }
 
     /// Puts `mark` on the pull request `key` names, or takes it off if it's on already, as the GPUI app's mark keys
-    /// do. Says whether it's on now.
+    /// do, and runs the `marked` or `unmarked` hooks. Says whether it's on now.
     pub fn toggle_mark(&self, key: String, mark: String) -> Result<bool, FfiError> {
         let mark =
             mark_word(&mark).ok_or_else(|| FfiError::Other("A mark needs a word.".into()))?;
@@ -49,22 +49,40 @@ impl Core {
         } else {
             database.mark(&key, &mark)?;
         }
+        // The hooks read the marks too, so the database is let go first.
+        drop(database);
+        let event = if on {
+            Event::Unmarked(mark)
+        } else {
+            Event::Marked(mark)
+        };
+        self.hooks_for(&event, &key);
         Ok(!on)
     }
 
-    /// Takes every mark off the pull request `key` names, giving those it had, in order, for Undo to put back.
+    /// Takes every mark off the pull request `key` names, giving those it had, in order, for Undo to put back. The
+    /// `unmarked` hooks run once for each, as `docs/hooks.md` says.
     pub fn unmark_all(&self, key: String) -> Result<Vec<String>, FfiError> {
         let database = self.database();
         let had = database.marks()?.remove(&key).unwrap_or_default();
         database.unmark(&key, None)?;
+        drop(database);
+        for mark in &had {
+            self.hooks_for(&Event::Unmarked(mark.clone()), &key);
+        }
         Ok(had)
     }
 
-    /// Puts `marks` on the pull request `key` names, in order, beside any it has.
+    /// Puts `marks` on the pull request `key` names, in order, beside any it has, running the `marked` hooks for each:
+    /// Undo putting them back is marking them again.
     pub fn put_marks(&self, key: String, marks: Vec<String>) -> Result<(), FfiError> {
         let database = self.database();
+        for mark in &marks {
+            database.mark(&key, mark)?;
+        }
+        drop(database);
         for mark in marks {
-            database.mark(&key, &mark)?;
+            self.hooks_for(&Event::Marked(mark), &key);
         }
         Ok(())
     }

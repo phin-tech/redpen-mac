@@ -83,6 +83,7 @@ fn removed(note: Note) -> RemovedNote {
         answers: note.answers,
         resolved: note.resolved.is_some(),
         promoted: note.promoted,
+        edited: note.edited,
     }
 }
 
@@ -592,6 +593,20 @@ mod tests {
         let (core, id) = core_with_note();
         let error = core.post_answer(SUBJECT.into(), id).unwrap_err();
         assert!(error.to_string().contains("isn't an Answer"));
+    }
+
+    #[test]
+    fn an_edited_note_deleted_and_put_back_still_says_it_was_edited() {
+        let (core, id) = core_with_note();
+        core.edit_note_words(id, "Why a bool?".into(), NoteInk::Consider, SUBJECT.into())
+            .unwrap();
+        let removed = core.delete_note_thread(id).unwrap();
+        let again = core.restore_note_thread(removed).unwrap();
+        let found = notes(&core);
+        let note = found.iter().find(|note| note.id == again).unwrap();
+        assert!(note.edited);
+        assert_eq!(note.body, "Why a bool?");
+        assert_eq!(note.ink, "Consider");
     }
 
     #[test]

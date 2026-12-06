@@ -3,13 +3,14 @@
 What Red Pen (the GPUI app, 0.11.7) does today, for deciding what the native app should do. Words are those of
 `../redpen/CONTEXT.md`.
 
-**Mark each row** by changing the Verdict: `Core` (useless without it), `Later`, `Change` (say how), or `Cut`.
-The verdicts here are my suggestions, not decisions.
+**Verdict** says where the native app is with each row: `Built`, with what's left unchecked after a comma (a Forge
+write never run live, a stand-in for a real agent), or `Later` (Sparkle and releases, which are Sam's). How each was
+checked is in the row: `ffi` tests, a `scripts/drives/` drive (`scripts/check` runs them all) and shots.
 
 **Engine** says where the logic is now: `core`, `forges` or `mcp` means a Rust crate that can be reused as it is;
 `app` means it's mixed into the GPUI front end and has to be rebuilt or moved down first.
 
-**POC** marks what the first native slice sets out to do.
+**POC** says how the first native slice built and checked its rows.
 
 ## 1. Accounts and fetching
 
@@ -26,14 +27,14 @@ The verdicts here are my suggestions, not decisions.
 
 | # | Feature | Engine | Verdict | POC | Native Mac note |
 |---|---|---|---|---|---|
-| 2.1 | Review Queue (Direct, Returns), Team Requests, Your Move, Waiting, Drafts, Following, Picked | core | Core | Built: drive `expect-rows`, shots | Sectioned `List` |
-| 2.2 | Sidebar Places with counts | app | Core | Built: Places with badges, ⌃⌘1–6; shots | Source list with badges |
-| 2.3 | "What's new since you looked" on each row | core | Core | Built: reason line on rows; shots | |
-| 2.4 | Filter bar: `repo:`, `author:`, `is:`, labels, words, exclusions | core | Core | Built: `Core::load_lists(filter)` reads it with the core's `Narrow`; `.searchable` with tokens and suggestions; `ffi` tests, drive `lists-type`/`lists-expect-tokens`/`expect-rows`/`lists-expect-suggested`, shots. Typing in the field and picking a suggestion: foreground | `.searchable` with tokens |
+| 2.1 | Review Queue (Direct, Returns), Team Requests, Your Move, Waiting, Drafts, Following, Picked | core | Built | Built: drive `expect-rows`, shots | Sectioned `List` |
+| 2.2 | Sidebar Places with counts | app | Built | Built: Places with badges, ⌃⌘1–6; shots | Source list with badges |
+| 2.3 | "What's new since you looked" on each row | core | Built | Built: reason line on rows; shots | |
+| 2.4 | Filter bar: `repo:`, `author:`, `is:`, labels, words, exclusions | core | Built | Built: `Core::load_lists(filter)` reads it with the core's `Narrow`; `.searchable` with tokens and suggestions; `ffi` tests, drive `lists-type`/`lists-expect-tokens`/`expect-rows`/`lists-expect-suggested`, shots. Typing in the field and picking a suggestion: foreground | `.searchable` with tokens |
 | 2.5 | Sort and group (`sort:`, `group:`, group by repository) | core | Built | Built: `Lists::arranged`, a section per heading; View › Group by Repository; `ffi` tests, drive `lists-group`/`lists-state`/`lists-expect-sections`, shots. The menu toggle's checkmark: foreground | |
 | 2.6 | Saved Searches (⌘1–9) | core, app | Built | Built: sidebar section with counts, Save Search… sheet (⌥⌘S), Delete in the row's menu, written to the settings file; `ffi` tests, drive `lists-save`/`lists-search`/`lists-expect-count`/`lists-delete`, sheet shot. ⌘1–9 and the sidebar's look: foreground (the hidden capture draws no sidebar) | Sidebar section |
-| 2.7 | Snooze (presets, calendar, typed time) | core | Core | Built: Snooze › Until… (⌥⌘4), a sheet with presets, a graphical `DatePicker` and typed times (`read_when`, Typecase's date reading); `Snooze::At`, Undo/Redo; `ffi` tests, drive `lists-snooze +2d`/`undo`/`redo`, sheet shots | Sheet with date picker |
-| 2.8 | Dismiss, and undo | core | Core | Built: Dismiss, Undo and Redo; drive checks | ⌘Z through `UndoManager` |
+| 2.7 | Snooze (presets, calendar, typed time) | core | Built | Built: Snooze › Until… (⌥⌘4), a sheet with presets, a graphical `DatePicker` and typed times (`read_when`, Typecase's date reading); `Snooze::At`, Undo/Redo; `ffi` tests, drive `lists-snooze +2d`/`undo`/`redo`, sheet shots | Sheet with date picker |
+| 2.8 | Dismiss, and undo | core | Built | Built: Dismiss, Undo and Redo; drive checks | ⌘Z through `UndoManager` |
 | 2.9 | Exclude a repository for a time; Only These Repositories | core | Built | Built: the lists leave out excluded and limited repositories as the GPUI app does; Pull Request › Exclude the Repository (day, week, month, good, until…), Show Only This Repository, Show Every Repository, each with Undo; `ffi` tests, drive `lists-exclude`/`lists-only` with `undo`/`redo`. Editing the limit list in Settings: not built | |
 | 2.10 | Marks: your own words on a pull request | core | Built | | Finder-tag style chips on rows and under the title; Pull Request › Mark: the five usual marks as toggles, Mark… (⌃⌘M, a sheet with a word and chips) and Take the Marks Off, each undoable; `mark:` and `group:mark` filter. Checked: `ffi` tests; drive `lists2-mark`/`lists2-unmark` with undo/redo, `lists-type mark:blocked`, `group:mark`; shots |
 | 2.11 | Stacks, including GitHub's, with `gh stack` links | core | Built | | Rows say `2 of 3` (the whole of “2 of 3 in stack 4, on #20” as help, or in the reason for your own); the pull request shows the stack from the bottom up, each a link to it, and GitHub’s page. Go › Up/Down the Stack (⇧⌥⌘↑↓, a native addition: the GPUI app shows a stack but has no move through it); Pull Request › Stack: Open on GitHub, Copy gh stack link, Copy gh stack merge up to Here. Checked: `ffi` tests; drive `lists2-stack`, `lists2-stack-copy`, `is:stacked` on a fixture; shots |
@@ -43,11 +44,11 @@ The verdicts here are my suggestions, not decisions.
 
 | # | Feature | Engine | Verdict | POC | Native Mac note |
 |---|---|---|---|---|---|
-| 3.1 | Description as Markdown | app | Core | Built: swift-markdown blocks; shots | A real Markdown view is needed: tables, images, code |
-| 3.2 | Conversation, with bots' comments hidden | core, forges | Core | Built: kept conversation, bots folded; shots (fresh fetch not run live) | |
+| 3.1 | Description as Markdown | app | Built | Built: swift-markdown blocks; shots | A real Markdown view is needed: tables, images, code |
+| 3.2 | Conversation, with bots' comments hidden | core, forges | Built | Built: kept conversation, bots folded; shots (fresh fetch not run live) | |
 | 3.3 | Checks, each with its log | forges | Built | Built, fetched live on the sandbox (a GitHub job’s log needs `../redpen`’s `fix-actions-log` branch): a Checks segment (⌥⌘K), failing first with state icons, the selected one's output and its trimmed log on demand (Read Log); drive `checks-fixture`/`checks-log-fixture` feeds it, and an unfed driven run is refused; shots | `Core::fetch_checks`, `Core::check_log` (`trimmed_log`) |
-| 3.4 | Open in browser, copy link or branch | app | Core | Built: menu, Share; browser not opened in drives | Share menu |
-| 3.5 | Forge actions: comment, approve, request changes | forges | Core | Built, never posted live: Pull Request › On the Forge (and the row's menu), each a sheet; `Core::act` maps a flat `ForgeAction` (Rust-tested), Approve and Request Changes are reviews with no lines; drive opens, fills and sends each, refused as driven; shots | |
+| 3.4 | Open in browser, copy link or branch | app | Built | Built: menu, Share; browser not opened in drives | Share menu |
+| 3.5 | Forge actions: comment, approve, request changes | forges | Built | Built, never posted live: Pull Request › On the Forge (and the row's menu), each a sheet; `Core::act` maps a flat `ForgeAction` (Rust-tested), Approve and Request Changes are reviews with no lines; drive opens, fills and sends each, refused as driven; shots | |
 | 3.6 | Forge actions: merge, auto-merge, update branch, close, reopen, draft, reviewers, labels | forges | Built | Built, never run live: merges confirmed in a `confirmationDialog`, Close/Reviewers/Labels in sheets, the rest at once; then `Core::refresh_pull` fetches that one again (a merged or closed one leaves the lists, Rust-tested). Drive: each confirmed or sent, refused as driven; shots | |
 | 3.7 | Tabs, kept between runs | core, app | Built | | Kept tabs in the window, not native NSWindow tabs: the window, its menus, commands, refresh and hotkey are all over one model, so a window per pull request would need all of them per window. ⌘T keeps the selected pull request in a tab strip over the detail, ⇧⌘W closes it, ⇧⌘] / ⇧⌘[ step, each with what it was showing; kept in `native-state.json` beside the data and restored at launch. Checked hidden: `expect-ui-tabs`, `expect-ui-tab-showing`, ⇧⌘[ / ⇧⌘], `ui-restore` (reread the file and restore). Going to a tab a filter hides clears the filter (drive: filter to nothing, ⇧⌘], 11 rows, row 1). ⇧⌘W through `run-command`: the item is `w` with ⇧⌘ like ⇧⌘]'s, but the driver's ⇧⌘W is reported taken by the menus and closes nothing, cause not found, so the key wants a foreground check |
 
@@ -81,7 +82,7 @@ The verdicts here are my suggestions, not decisions.
 
 | # | Feature | Engine | Verdict | POC | Native Mac note |
 |---|---|---|---|---|---|
-| 6.1 | Review a branch in a clone before it's a pull request (⌘O) | core | Core | Built: ⌘O, notes by keyboard; drive checks | Open Recent |
+| 6.1 | Review a branch in a clone before it's a pull request (⌘O) | core | Built | Built: ⌘O, notes by keyboard; drive checks | Open Recent |
 | 6.2 | Rounds: send feedback to the agent writing it (`redpen poll`) | core, mcp | Built | | ⌘Return in Local Changes is Changes › Send a Round… (and the toolbar's paper plane): a sheet with Has Comments / Needs Changes / Looks Good, a summary and what the agent reads (`rounds::text`, notes placed on the diff as it is now), Copy as Prompt (unsent) and Send Round, which keeps it for `redpen poll` and marks its notes sent (`redpen:round/<id>`, as the GPUI app does; a note says Sent, and Add to Round while waiting). Only Looks Good may go with no words or notes. `ffi/src/rounds.rs`. Checked: `ffi` tests sending through the call and having `redpen_mcp::poll` hand it over once (and Looks Good saying stop); drive `round-…` (`rounds-steps.sh`) runs `../redpen`'s own `redpen poll <clone> --timeout 1` on the drive's copy before and after sending, shots `r-round-light/dark`, `r-round-sent-…`, `r-local-…`. Not shown: whether a sent round has been taken yet (reading it would take it) |
 | 6.3 | Resolve merge and rebase conflicts, with agent proposals | core, app (≈7,500 lines) | Built (the core of it) | | A Local Changes clone stopped on a merge, rebase, cherry-pick or revert shows its conflicts in place of its changes: each conflict's Current and Incoming side by side (the common ancestor under a disclosure), Keep Current / Incoming / Both, Edit the Lines…, and the agent's proposal on its conflict with Apply and Dismiss; files changed on one side and deleted on the other, both deleted, or binary are chosen whole. Choices are kept by each conflict's fingerprint, undoable; Save and Stage the File (⌘S), Finish the Merge / Apply and Continue (⌥⌘Return) writes and stages all and goes on (refusing a conflict with no choice, a file changed since it was read, or markers left), Skip This Commit, Abort… (confirmed). Changes › Conflicts holds them all. Ask the Agent copies a prompt naming the clone; an agent's `propose_resolution` (`redpen propose-resolution <clone> …`) shows within 3 s. `ffi/src/conflicts.rs` over `redpen_core::conflicts`. Once every conflict is staged the pane says Everything's Staged and Continue goes on. Checked: `ffi` tests on a temp clone (merge with a side, a custom proposal made through `redpen_mcp::command`, one file staged on its own, a proposal dismissed and a deleted file, to Done; rebase step 1 to 2, proposals found though HEAD is detached and cleared under the key they were made with, abort; skipping both commits to Done); drive `conflicts-…` (`conflicts-steps.sh`) on `scripts/local-fixture` clones with the real `redpen propose-resolution`, every sheet and dialog checked off screen, shots `c-file`, `c-proposal`, `c-edit`, `c-chosen`, `c-rebase`, `c-staged`, `c-done` light and dark. Left out: pull requests' conflicts (a worktree fetched from and pushed to the Forge), the Agent panel for Local Changes (Ask copies a prompt), the whole-file view and the commit's own diff, editing the commit message, the agent plan of all proposals at once |
 
@@ -89,8 +90,8 @@ The verdicts here are my suggestions, not decisions.
 
 | # | Feature | Engine | Verdict | POC | Native Mac note |
 |---|---|---|---|---|---|
-| 7.1 | MCP server and `redpen` commands | mcp | Core | Built: Red Pen’s binary serves the agent on the copy; one real message | Stays Rust |
-| 7.2 | Agent panel: a conversation per pull request | Typecase | Core | Built: `scripts/drive` with injected events (`agent-say`…) and one real message, shots light and dark | `.inspector`, ⌥⌘A; ⌘L composer, ⌘. stops |
+| 7.1 | MCP server and `redpen` commands | mcp | Built | Built: Red Pen’s binary serves the agent on the copy; one real message | Stays Rust |
+| 7.2 | Agent panel: a conversation per pull request | Typecase | Built | Built: `scripts/drive` with injected events (`agent-say`…) and one real message, shots light and dark | `.inspector`, ⌥⌘A; ⌘L composer, ⌘. stops |
 | 7.3 | Choice of agent, model, effort; ACP; your MCP servers | Typecase | Built | | Settings › Agent: agent, model and effort from `typecase_agent::offered` (kept per agent in `chosen`, cleared from the file when set back), an ACP command line of your own (the ACP registry isn't ported), MCP servers pasted as JSON (merged by name) with Remove, all given to the panel's agent. One real run (`REDPEN_TRY_AGENT`, Claude with haiku and low chosen) answered; that the model reached it isn't recorded, and pasted servers and allowed apps were never seen by a real agent. `ffi` tests; drive `agent2-steps.sh` (`ai-paste`, `ai-choose`, `ai-acp`, `expect-ai-…`), shots `a2-settings-agent-light/dark` |
 | 7.4 | Built-in and own Prompts | core | Built | Built: `cargo test` (prompts.rs), the `/` menu in a drive | Ask menu, ⌃⌥⌘1–5 |
 | 7.5 | Specialists, several agents at once | core, mcp | Built (stand-in) | | Review It with Specialists and Stop the Specialists (Ask menu, `/specialists`, `/stop-specialists`), one at a time on a thread of their own through `redpen_mcp::review_command`, a banner in the Agent panel with Stop, what they came to kept in the conversation; listed, or what's wrong with them, in Settings › Agent. Driven with a stand-in only, since a real run fetches a Repository Copy (a Forge read); `ffi` tests of the plan and the summary |

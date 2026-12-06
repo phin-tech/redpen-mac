@@ -16,7 +16,10 @@ import SwiftUI
 /// - `shell-scratch-local`: makes a clone in the copy and opens its Local Changes. `shell-open-with-try`: makes the
 ///   copy's only Open With command a harmless echo into the copy. `shell-open-with <n>`: runs Pull Request › Open With's
 ///   `n`th. `shell-expect-opened <words>`: what the echo wrote.
-/// - `shell-hooks-try`: Hooks on snooze and dismiss echoing into the copy, turned on. `shell-expect-hooked <words>`.
+/// - `shell-hooks-try`: Hooks on snooze, dismiss, mark and unmark echoing into the copy, turned on.
+///   `shell-expect-hooked <words>`.
+/// - `shell-announce <binary>`: says Red Pen is here, with that binary as its server, into a folder in the copy.
+///   `shell-expect-announced <words>`: what it wrote.
 /// - `shell-crash`: a crash report left in the run's logs, then looked for as a launch does. `shell-expect-crash
 ///   <yes|no>`.
 /// - `shell-cli <binary>`: Red Pen's binary to install. `shell-install <command|skill>`: into the copy's home.
@@ -107,6 +110,14 @@ extension Driver.Probe {
                 on = "dismissed"
                 run = "echo $REDPEN_EVENT $REDPEN_REPO#$REDPEN_NUMBER >> '\(hooked)'"
 
+                [[hook]]
+                on = "marked"
+                run = "echo $REDPEN_EVENT $REDPEN_MARK >> '\(hooked)'"
+
+                [[hook]]
+                on = "unmarked"
+                run = "echo $REDPEN_EVENT $REDPEN_MARK >> '\(hooked)'"
+
                 """
             do {
                 try hooks.write(to: data.appending(path: "hooks.toml"), atomically: true, encoding: .utf8)
@@ -148,6 +159,15 @@ extension Driver.Probe {
             AppLog.shared.flush()
             let log = (try? String(contentsOf: AppLog.shared.file, encoding: .utf8)) ?? ""
             check(log.contains(rest), "log has “\(rest)”: \(log.split(separator: "\n").suffix(3).joined(separator: " | "))")
+        case "shell-announce":
+            // Into a folder of the run's own, never the one the other apps read.
+            let folder = data.appending(path: "apps")
+            setenv("REDPEN_APPS", folder.path, 1)
+            around.announce(as: rest)
+        case "shell-expect-announced":
+            let file = data.appending(path: "apps/redpen.json")
+            let text = (try? String(contentsOf: file, encoding: .utf8)) ?? "nothing"
+            check(text.contains(rest) && text.contains("\"mcp\""), "announced \(text), expected \(rest) mcp")
         case "shell-expect-scheme":
             let types = Bundle.main.infoDictionary?["CFBundleURLTypes"] as? [[String: Any]] ?? []
             let schemes = types.flatMap { $0["CFBundleURLSchemes"] as? [String] ?? [] }

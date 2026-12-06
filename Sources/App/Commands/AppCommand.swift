@@ -56,6 +56,18 @@ struct CommandContext {
     var row: PullRow?
     var file: String?
     var search: String?
+    /// Whether it's the palette asking, which is over the window it acts on.
+    var fromPalette = false
+
+    /// Whether the main window has the keys, so a command acting on its rows can run: not while Settings or a sheet
+    /// has them, where ⌘⌫ means something else, nor while the palette's field does. A row's own menu is the window's.
+    var windowReady: Bool {
+        if row != nil || file != nil || search != nil { return true }
+        if model.palette.shown && !fromPalette { return false }
+        // A hidden run's app is never active, so nothing has the keys; its steps stand in for the window's.
+        if Driver.isDriving && !Driver.inForeground { return true }
+        return NSApp.keyWindow.map { $0 === CommandActions.window } ?? false
+    }
 
     /// The clicked row, else the one selected now.
     var pull: PullRow? { row ?? model.pull }
@@ -108,6 +120,8 @@ struct AppCommand: Identifiable {
     var inRowMenu = false
     /// Its picture in a row's menu, an SF Symbol.
     var symbol: String?
+    /// Whether it acts on what the main window shows, beyond the Pull Request and Changes menus, whose commands all do.
+    var windowBound = false
     /// Its title where it changes with what it acts on (Resolve Note or Reopen Note).
     var title: (CommandContext) -> String? = { _ in nil }
     /// Whether it's there at all: a Saved Search slot with no Saved Search isn't.
@@ -124,8 +138,13 @@ struct AppCommand: Identifiable {
         [place.spot.title, place.submenu].compactMap(\.self).joined(separator: " › ")
     }
 
+    /// Whether it acts on what the main window shows, and so runs only while that window has the keys.
+    var needsWindow: Bool { windowBound || place.spot == .pullRequest || place.spot == .changes }
+
     /// Whether it can be run now, which `perform` asks again as it runs.
-    func available(in context: CommandContext) -> Bool { isShown(context) && isEnabled(context) }
+    func available(in context: CommandContext) -> Bool {
+        isShown(context) && isEnabled(context) && (!needsWindow || context.windowReady)
+    }
 
     /// Runs it, if it can be run now: what it acts on is looked up at this moment, whenever it was drawn.
     func perform(in context: CommandContext) {

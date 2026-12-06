@@ -50,6 +50,9 @@ works, so slices merge cleanly.
     what it acts on there when it runs (`context.pull` is the clicked row, else the selected one), never in anything
     kept from when a menu was drawn: SwiftUI draws a menu bar item again only when its menu opens, so a captured
     `PullRow` goes stale. A button elsewhere that does the same is a `CommandButton`, or calls `AppCommands.run`.
+  - The Pull Request and Changes menus' commands, and any marked `windowBound`, run only while the main window has
+    the keys (`CommandContext.windowReady`): not from Settings, a sheet or the palette's field, where their keys mean
+    something else. Refresh, Go, the diff's moves and the Agent's run from anywhere.
   - `scripts/drive light "commands; shortcuts"` fails on a menu item that isn't a command, a command not in its menu,
     a key that differs between them, or an id or key used twice; give it a state where your command shows.
 - Rust: `cargo fmt`, `cargo clippy --all-targets` with nothing reported, and a test for every exported call against

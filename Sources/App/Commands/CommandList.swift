@@ -34,7 +34,7 @@ enum AppCommands {
         AppCommand(id: "local.open", name: "Open Local Changes…", place: MenuPlace(spot: .file), key: CommandKey("o"),
                    keywords: ["folder", "branch", "clone"]) { $0.model.chooseFolder() },
         AppCommand(id: "local.reload", name: "Read the Local Changes Again", place: MenuPlace(spot: .file),
-                   keywords: ["reload", "refresh"],
+                   keywords: ["reload", "refresh"], windowBound: true,
                    isEnabled: { if case .local = $0.model.destination { true } else { false } }) { context in
             if case .local(let folder) = context.model.destination {
                 Task { await context.model.loadChanges(folder) }
@@ -75,7 +75,7 @@ enum AppCommands {
         },
         // The toolbar's Tour toggle, with the inspector's own key on the Mac.
         AppCommand(id: "changes.tour", name: "Show or Hide the Tour", place: MenuPlace(spot: .view),
-                   key: CommandKey("i", [.command, .option]), keywords: ["inspector", "diagram"],
+                   key: CommandKey("i", [.command, .option]), keywords: ["inspector", "diagram"], windowBound: true,
                    isEnabled: { if case .local = $0.model.destination { true } else { false } }) { context in
             context.model.showsTour.toggle()
         },
@@ -265,10 +265,10 @@ enum AppCommands {
         }
     } + [
         AppCommand(id: "lists.save-search", name: "Save Search…", place: MenuPlace(spot: .go, section: 2),
-                   key: CommandKey("s", [.command, .option]), keywords: ["filter", "keep"],
+                   key: CommandKey("s", [.command, .option]), keywords: ["filter", "keep"], windowBound: true,
                    isEnabled: { !$0.model.filterText.isEmpty }) { $0.model.lists.savingSearch = true },
         AppCommand(id: "lists.delete-search", name: "Delete Saved Search", place: MenuPlace(spot: .go, section: 2),
-                   keywords: ["remove", "filter"], symbol: "trash",
+                   keywords: ["remove", "filter"], symbol: "trash", windowBound: true,
                    title: { $0.savedSearch.map { "Delete “\($0)”" } },
                    isEnabled: { $0.savedSearch != nil }) { context in
             if let name = context.savedSearch { Task { await context.model.deleteSearch(name) } }
@@ -391,6 +391,8 @@ enum AppCommands {
 enum CommandActions {
     /// Set by the window as it opens, from its environment.
     static var openSettings: (() -> Void)?
+    /// The main window, whose keys the commands acting on its rows need.
+    static weak var window: NSWindow?
 
     /// Opens a link in its app; a driven run never does, since it would open a browser or Red Pen.
     static func open(_ link: String) {

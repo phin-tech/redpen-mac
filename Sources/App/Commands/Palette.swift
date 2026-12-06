@@ -40,7 +40,7 @@ final class PaletteModel {
     func items(_ model: AppModel) -> [PaletteItem] {
         let typed = query.trimmingCharacters(in: .whitespaces)
         if typed.hasPrefix("#") { return pulls(model, String(typed.dropFirst())) }
-        let context = CommandContext(model: model)
+        let context = CommandContext(model: model, fromPalette: true)
         let recent = CommandHistory.shared.recent
         let scored = AppCommands.all.enumerated().compactMap { order, command -> (PaletteItem, Int, Int)? in
             guard command.id != "app.palette", command.available(in: context) else { return nil }
@@ -98,7 +98,7 @@ final class PaletteModel {
         close()
         switch items[at].target {
         case .command(let command):
-            command.perform(in: CommandContext(model: model))
+            command.perform(in: CommandContext(model: model, fromPalette: true))
         case .pull(let key):
             model.go(toPull: key)
         }
@@ -106,9 +106,11 @@ final class PaletteModel {
 }
 
 extension AppModel {
-    /// Selects a pull request, showing a Place that lists it if the one shown doesn't.
+    /// Selects a pull request, showing a Place that lists it if what's shown doesn't.
     func go(toPull key: String) {
-        if !visibleSections.contains(where: { $0.pulls.contains { $0.key == key } }) {
+        // Local Changes list no pull requests, though `visibleSections` falls back to Everything's.
+        let showsLocal = if case .local = destination { true } else { false }
+        if showsLocal || !visibleSections.contains(where: { $0.pulls.contains { $0.key == key } }) {
             search = ""
             lists.tokens = []
             let kind = sections.first { $0.pulls.contains { $0.key == key } }?.kind
@@ -168,6 +170,20 @@ private struct CommandWindow: ViewModifier {
                 if model.palette.shown { PaletteView(model: model, palette: model.palette) }
             }
             .onAppear { CommandActions.openSettings = { openSettings() } }
+            .background(WindowFinder())
+    }
+}
+
+/// Finds the window the view is in, for `CommandContext.windowReady`.
+private struct WindowFinder: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView { Finder() }
+    func updateNSView(_ view: NSView, context: Context) {}
+
+    final class Finder: NSView {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let window { CommandActions.window = window }
+        }
     }
 }
 

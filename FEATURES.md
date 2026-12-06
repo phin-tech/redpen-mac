@@ -1,0 +1,125 @@
+# Feature inventory
+
+What Red Pen (the GPUI app, 0.11.7) does today, for deciding what the native app should do. Words are those of
+`../redpen/CONTEXT.md`.
+
+**Mark each row** by changing the Verdict: `Core` (useless without it), `Later`, `Change` (say how), or `Cut`.
+The verdicts here are my suggestions, not decisions.
+
+**Engine** says where the logic is now: `core`, `forges` or `mcp` means a Rust crate that can be reused as it is;
+`app` means it's mixed into the GPUI front end and has to be rebuilt or moved down first.
+
+**POC** marks what the first native slice sets out to do.
+
+## 1. Accounts and fetching
+
+| # | Feature | Engine | Verdict | POC | Native Mac note |
+|---|---|---|---|---|---|
+| 1.1 | GitHub, Forgejo and Gitea accounts, several at once | forges | Core | | |
+| 1.2 | Sign in to GitHub through `gh`; tokens for others | forges, app | Core | | Keychain |
+| 1.3 | Keep an Account to some organizations | core | Later | | |
+| 1.4 | Refresh every N minutes, and on demand, one or all | forges, app | Core | | Background refresh, App Nap |
+| 1.5 | Follow repositories | core | Later | | |
+| 1.6 | Pick a pull request that asks nothing of you (⌘⇧O) | core, forges | Later | | |
+
+## 2. Lists and triage
+
+| # | Feature | Engine | Verdict | POC | Native Mac note |
+|---|---|---|---|---|---|
+| 2.1 | Review Queue (Direct, Returns), Team Requests, Your Move, Waiting, Drafts, Following, Picked | core | Core | ✓ | Sectioned `List` |
+| 2.2 | Sidebar Places with counts | app | Core | ✓ | Source list with badges |
+| 2.3 | "What's new since you looked" on each row | core | Core | ✓ | |
+| 2.4 | Filter bar: `repo:`, `author:`, `is:`, labels, words, exclusions | core | Core | words only | `.searchable` with tokens |
+| 2.5 | Sort and group (`sort:`, `group:`, group by repository) | core | Later | | |
+| 2.6 | Saved Searches (⌘1–9) | core, app | Later | | Sidebar section |
+| 2.7 | Snooze (presets, calendar, typed time) | core | Core | | Popover with date picker |
+| 2.8 | Dismiss, and undo | core | Core | | ⌘Z through `UndoManager` |
+| 2.9 | Exclude a repository for a time; Only These Repositories | core | Later | | |
+| 2.10 | Marks: your own words on a pull request | core | Later | | Finder-tag style |
+| 2.11 | Stacks, including GitHub's, with `gh stack` links | core | Later | | |
+| 2.12 | Single-key and leader-key control (`j`, `k`, `Space`…) | app | Change? | | Menus and standard keys first; vim keys as an option |
+
+## 3. A pull request
+
+| # | Feature | Engine | Verdict | POC | Native Mac note |
+|---|---|---|---|---|---|
+| 3.1 | Description as Markdown | app | Core | basic | A real Markdown view is needed: tables, images, code |
+| 3.2 | Conversation, with bots' comments hidden | core, forges | Core | | |
+| 3.3 | Checks, each with its log | forges | Later | | |
+| 3.4 | Open in browser, copy link or branch | app | Core | open | Share menu |
+| 3.5 | Forge actions: comment, approve, request changes | forges | Core | | |
+| 3.6 | Forge actions: merge, auto-merge, update branch, close, reopen, draft, reviewers, labels | forges | Later | | |
+| 3.7 | Tabs, kept between runs | core, app | Change? | | Native window tabs may be enough |
+
+## 4. Changes (the diff)
+
+| # | Feature | Engine | Verdict | POC | Native Mac note |
+|---|---|---|---|---|---|
+| 4.1 | Unified diff with syntax colours | app (kit) | Core | Rust only | **The main risk.** AppKit table |
+| 4.2 | Side by side | app (kit) | Later | | |
+| 4.3 | File list in folders; Viewed, folded and counted | core, app | Core | list only | |
+| 4.4 | Whole files around a change, from a local clone | core | Later | | |
+| 4.5 | Hide whitespace | core | Later | | |
+| 4.6 | What's new since you last looked (⇧S) | core | Later | | |
+| 4.7 | Selecting and copying text across lines | app (kit) | Core | whole lines | Needs TextKit 2, or custom selection |
+| 4.8 | Change-to-change keys | app | Later | | |
+
+## 5. Notes and reviewing
+
+| # | Feature | Engine | Verdict | POC | Native Mac note |
+|---|---|---|---|---|---|
+| 5.1 | Notes on lines, which follow their code | core | Core | ✓ one line | |
+| 5.2 | Inks: Wrong, Consider, Note, House; replies, resolve, edit | core | Core | shown | |
+| 5.3 | Promote notes and post a review (⌘Return) | core, forges | Core | | Sheet |
+| 5.4 | Forge review comments on their lines; draft Answers | core, forges | Core | | |
+| 5.5 | Suggested changes | core | Later | | |
+| 5.6 | House note files from `docs/house-notes/` | core | Later | | |
+| 5.7 | Floating cards, or blocks under lines; note fonts and styles | app | Cut? | blocks | Pick one way, no styling settings |
+| 5.8 | Show or hide each kind on the diff | app | Later | | |
+
+## 6. Local Changes
+
+| # | Feature | Engine | Verdict | POC | Native Mac note |
+|---|---|---|---|---|---|
+| 6.1 | Review a branch in a clone before it's a pull request (⌘O) | core | Core | ✓ | Open Recent |
+| 6.2 | Rounds: send feedback to the agent writing it (`redpen poll`) | core, mcp | Later | | |
+| 6.3 | Resolve merge and rebase conflicts, with agent proposals | core, app (≈7,500 lines) | Later or Cut | | The largest single rebuild |
+
+## 7. Agents
+
+| # | Feature | Engine | Verdict | POC | Native Mac note |
+|---|---|---|---|---|---|
+| 7.1 | MCP server and `redpen` commands | mcp | Core | keeps working | Stays Rust |
+| 7.2 | Agent panel: a conversation per pull request | Typecase | Core | | Rebuild; the largest part outside the app |
+| 7.3 | Choice of agent, model, effort; ACP; your MCP servers | Typecase | Later | | |
+| 7.4 | Built-in and own Prompts | core | Later | | |
+| 7.5 | Specialists, several agents at once | core, mcp | Later | | |
+| 7.6 | Validate a comment | core, mcp | Later | | |
+| 7.7 | Agent tours, with diagrams and threads | core, app | Later or Cut | | |
+| 7.8 | `redpen review`, `redpen track` for cron | mcp | Later | keeps working | |
+| 7.9 | Your other apps' tools (Corkboard, Microfiche) | Typecase | Later | | |
+
+## 8. The app around it
+
+| # | Feature | Engine | Verdict | POC | Native Mac note |
+|---|---|---|---|---|---|
+| 8.1 | Menu bar extra with a count; global shortcut | app | Core | | `MenuBarExtra` |
+| 8.2 | Settings window | app, Typecase | Core | | `Settings` scene |
+| 8.3 | Themes, text size | app, Typecase | Change | | System colours and accent; no themes |
+| 8.4 | Command palette (⌘K) | Typecase | Later | | The Help menu already searches menus |
+| 8.5 | Open With: your own commands | core | Later | | |
+| 8.6 | Hooks | core, app | Later | | |
+| 8.7 | `redpen:` links and the browser extension | core, app | Later | | |
+| 8.8 | Open at login | app | Later | | `SMAppService` |
+| 8.9 | Updates with Sparkle; release pipeline | app, scripts | Later | | |
+| 8.10 | Welcome, tours, How To, made-up pull requests | app, Typecase | Cut? | | |
+| 8.11 | Install the `redpen` command and agent skill | core, mcp | Later | | |
+| 8.12 | Translations | app | Cut? | | |
+| 8.13 | Logs and crash reports | app | Later | | `Logger`; macOS keeps crash reports |
+
+## Decisions to make
+
+1. **Is leaving Rust part of the goal?** The POC reuses `core` through a small FFI crate, which is assumed here, not
+   decided. Everything under `Engine: core/forges/mcp` is about 23,600 lines that would otherwise be rewritten.
+2. **Who is the app for?** Several `Cut?` rows only matter if other people use Red Pen.
+3. **The agent panel** (7.2) is the biggest `Core` item with nothing to reuse in Swift.

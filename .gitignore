@@ -1,0 +1,7 @@
+.DS_Store
+.data/
+build/
+Generated/
+ffi/target/
+*.xcodeproj/
+*.png

@@ -1,0 +1,37 @@
+name: RedPenMac
+options:
+  bundleIdPrefix: tech.phin
+  deploymentTarget:
+    macOS: "15.0"
+packages:
+  # Dottie's drawing engine, from the checkout beside this one: it lays out and draws tour diagrams.
+  DottieKit:
+    path: ../dottie
+  # GitHub-flavoured Markdown, at the version Dottie uses.
+  Markdown:
+    url: https://github.com/swiftlang/swift-markdown.git
+    exactVersion: 0.9.0
+targets:
+  RedPenMac:
+    type: application
+    platform: macOS
+    dependencies:
+      - package: DottieKit
+        product: DottieKit
+      - package: Markdown
+    sources:
+      - Sources/App
+      - path: Generated/redpen_ffi.swift
+    settings:
+      base:
+        PRODUCT_NAME: Red Pen Native
+        PRODUCT_BUNDLE_IDENTIFIER: tech.phin.redpen.native
+        SWIFT_VERSION: "6.0"
+        GENERATE_INFOPLIST_FILE: YES
+        CODE_SIGN_IDENTITY: "-"
+        ARCHS: arm64
+        OTHER_SWIFT_FLAGS: "-Xcc -fmodule-map-file=$(SRCROOT)/Generated/redpen_ffiFFI.modulemap"
+        HEADER_SEARCH_PATHS: "$(SRCROOT)/Generated"
+        LIBRARY_SEARCH_PATHS: "$(SRCROOT)/ffi/target/release"
+        # The archive by name, so the linker never prefers a dylib beside it.
+        OTHER_LDFLAGS: "$(SRCROOT)/ffi/target/release/libredpen_ffi.a -liconv"

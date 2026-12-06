@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Builds the Rust engine, its Swift bindings and the app. Prints the app's executable on its last line.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+(
+    cd ffi
+    export MACOSX_DEPLOYMENT_TARGET=15.0
+    cargo build --release --quiet
+    cargo run --release --quiet --bin redpen-bindgen -- generate \
+        --library target/release/libredpen_ffi.a --language swift --out-dir ../Generated
+) >&2
+xcodegen generate --quiet >&2
+xcodebuild -project RedPenMac.xcodeproj -scheme RedPenMac -configuration "${CONFIGURATION:-Release}" \
+    -derivedDataPath build -quiet build >&2
+echo "$PWD/build/Build/Products/${CONFIGURATION:-Release}/Red Pen Native.app/Contents/MacOS/Red Pen Native"

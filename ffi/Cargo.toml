@@ -1,0 +1,25 @@
+[package]
+name = "redpen-ffi"
+description = "What the SwiftUI app asks of Red Pen's core, over UniFFI."
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "Apache-2.0"
+
+# A workspace of its own, so this folder builds without touching Red Pen's.
+[workspace]
+
+[lib]
+crate-type = ["lib", "staticlib"]
+
+[[bin]]
+name = "redpen-bindgen"
+path = "src/bin/bindgen.rs"
+
+[dependencies]
+redpen-core = { path = "../../redpen/crates/core" }
+thiserror = "2"
+jiff = "0.2"
+uniffi = { version = "0.33", features = ["cli"] }
+tree-sitter-highlight = "0.26"
+tree-sitter-rust = "0.24"

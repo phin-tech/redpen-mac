@@ -243,10 +243,16 @@ final class AppModel {
 struct Engine: Sendable {
     let core: Core
 
-    /// The engine over the folder of data `REDPEN_DATA` names, which `scripts/run` makes a copy of Red Pen's.
+    /// The engine over the folder of data `REDPEN_DATA` names (`scripts/run` and the drives give a copy), or else
+    /// Red Pen's own, `~/.config/redpen`, shared with the GPUI app. A scripted run never falls back to it.
     static func open() throws -> Engine? {
-        guard let folder = ProcessInfo.processInfo.environment["REDPEN_DATA"] else { return nil }
-        return Engine(core: try Core.open(folder: folder))
+        if let folder = ProcessInfo.processInfo.environment["REDPEN_DATA"] {
+            return Engine(core: try Core.open(folder: folder))
+        }
+        guard !Driver.isDriving else { return nil }
+        let folder = FileManager.default.homeDirectoryForCurrentUser.appending(path: ".config/redpen")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return Engine(core: try Core.open(folder: folder.path(percentEncoded: false)))
     }
 
     @concurrent func queue() async throws -> [QueueSection] {

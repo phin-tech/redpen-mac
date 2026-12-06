@@ -85,8 +85,15 @@ final class AgentModel {
     /// Not watched: each conversation is, and a view asking for one that isn't there yet makes it as it draws.
     @ObservationIgnored private(set) var threads: [String?: AgentThread] = [:]
 
-    /// Red Pen's binary, which serves the agent its tools; without it nothing is started.
-    let binary = ProcessInfo.processInfo.environment["REDPEN_BINARY"].flatMap { $0.isEmpty ? nil : $0 }
+    /// Red Pen's binary, which serves the agent its tools; without it nothing is started. `REDPEN_BINARY` names one
+    /// (`scripts/run` builds `../redpen`'s); otherwise the `redpen` command, or the installed app's own.
+    let binary: String? = {
+        if let named = ProcessInfo.processInfo.environment["REDPEN_BINARY"] { return named.isEmpty ? nil : named }
+        guard !Driver.isDriving else { return nil }
+        let home = FileManager.default.homeDirectoryForCurrentUser.path(percentEncoded: false)
+        return ["\(home).local/bin/redpen", "/Applications/Red Pen.app/Contents/MacOS/Red Pen"]
+            .first { FileManager.default.isExecutableFile(atPath: $0) }
+    }()
     /// What starts an agent on a topic; the driver puts a stand-in here to check the panel with no agent.
     var starter: (@Sendable (String?, AgentFeed) async throws -> any AgentTalk)?
     /// How many agents are kept running at once; the least recently talked to of the idle ones ends first.

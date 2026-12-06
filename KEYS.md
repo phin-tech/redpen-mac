@@ -22,5 +22,12 @@ one used twice.
 | ⌃⌘S | Show or hide the sidebar | system |
 | n, Return | Note on the selected line of a diff | yes |
 | ⌘Return / Escape | Add the note / cancel it | yes |
+| ⌃⌘↓ / ⌃⌘↑ | Next / previous change in the diff (View menu) | yes |
+| ⌃⌥⌘↓ / ⌃⌥⌘↑ | Next / previous file in the diff (View menu) | yes |
+| j / k, ⇧J / ⇧K | Next / previous change, next / previous file, in the diff | yes |
+| ⌃⌘W | Hide Whitespace (View menu) | through the model, as the item does |
+| ⌘C / ⌘A in the diff | Copy the selected text (or lines), select the file's text | sent to the diff; the menu's key needs the foreground |
+| Escape in the diff | Clear the selected text | yes |
+| Drag, double, triple click | Select text across lines, a word, a line | yes, as events sent to the diff's view |
 
 "Foreground" rows are SwiftUI key handling, which needs the app active; they wait for a run Sam allows.

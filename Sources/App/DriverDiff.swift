@@ -35,6 +35,9 @@ extension Driver.Probe {
         case "diff-drag":
             guard words.count == 2, let from = place(words[0], diff), let to = place(words[1], diff)
             else { return fail("diff-drag wants two places, path:line:offset") }
+            // Scrolled to first and left to settle, since the press has to land where the line is drawn.
+            table.scrollRowToVisible(from.row)
+            try? await Task.sleep(for: .seconds(0.3))
             let points = [from, to].map { point(of: $0, diff, table) }
             send(.leftMouseDown, at: points[0], clicks: 1, to: window)
             for step in 1...4 {
@@ -46,6 +49,8 @@ extension Driver.Probe {
         case "diff-click":
             guard let at = words.first.flatMap({ place($0, diff) }) else { return fail("diff-click wants a place") }
             let clicks = words.count > 1 ? Int(words[1]) ?? 1 : 1
+            table.scrollRowToVisible(at.row)
+            try? await Task.sleep(for: .seconds(0.3))
             let spot = point(of: at, diff, table)
             for click in 1...clicks {
                 send(.leftMouseDown, at: spot, clicks: click, to: window)
@@ -56,9 +61,11 @@ extension Driver.Probe {
             // menus' own keys find no key window to send them to.
             let action = word == "diff-copy" ? #selector(NSText.copy(_:)) : #selector(NSResponder.selectAll(_:))
             let taker = window.firstResponder
+            let started = ContinuousClock.now
             guard taker?.tryToPerform(action, with: nil) == true else {
                 return fail("\(String(describing: taker)) took no \(action)")
             }
+            say("\(word) in \(started.duration(to: .now))")
         case "diff-move":
             let moves: [String: DiffMove] = [
                 "next-change": .nextChange, "previous-change": .previousChange,
@@ -109,7 +116,6 @@ extension Driver.Probe {
     /// Where `place` is in the window, half a line down its row.
     private func point(of place: TextPoint, _ diff: DiffController, _ table: NSTableView) -> NSPoint {
         guard let line = diff.selectableLine(place.row) else { return .zero }
-        table.scrollRowToVisible(place.row)
         let typeset = CTLineCreateWithAttributedString(LineCell.attributed(line))
         let x = LineCell.textX + CTLineGetOffsetForStringIndex(typeset, place.offset, nil)
         let row = table.rect(ofRow: place.row)

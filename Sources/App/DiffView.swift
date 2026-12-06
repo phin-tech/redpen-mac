@@ -660,10 +660,17 @@ final class LineCell: NSView {
     }
 
     /// The offset in `line`'s text nearest `x`, in the table's points.
+    /// The caret nearest the point, as text puts it: in the left half of a character, before it.
     static func offset(in line: DiffLine, at x: CGFloat) -> Int {
         let typeset = CTLineCreateWithAttributedString(attributed(line))
-        let offset = CTLineGetStringIndexForPosition(typeset, CGPoint(x: x - textX, y: 0))
-        return offset == kCFNotFound ? 0 : min(max(offset, 0), line.text.utf16.count)
+        let wanted = x - textX
+        var best = (offset: 0, distance: CGFloat.greatestFiniteMagnitude)
+        // Each character's leading and trailing edges, the trailing one being the caret after it.
+        CTLineEnumerateCaretOffsets(typeset) { caret, index, leading, _ in
+            let distance = abs(caret - wanted)
+            if distance < best.distance { best = (leading ? index : index + 1, distance) }
+        }
+        return min(max(best.offset, 0), line.text.utf16.count)
     }
 
     /// The word around `offset`, as a double click selects it.

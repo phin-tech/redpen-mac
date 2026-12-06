@@ -11,32 +11,12 @@ struct RedPenApp: App {
                 .frame(minWidth: 900, minHeight: 500)
                 .background(Driver(model: model))
                 .forgeActions(model)
+                .commandWindow(model)
                 .task { await model.startRefreshing() }
         }
         .defaultSize(width: 1280, height: 800)
-        .commands {
-            SidebarCommands()
-            CommandGroup(after: .appSettings) {
-                AddAccountCommand(preferences: model.preferences)
-            }
-            CommandGroup(replacing: .newItem) {
-                Button("Open Local Changes…") { model.chooseFolder() }
-                    .keyboardShortcut("o")
-            }
-            PullCommands(model: model)
-            GoCommands(model: model)
-            GroupCommands(model: model)
-            AgentCommands(model: model)
-            ReviewCommands()
-            DiffCommands(model: model)
-            CommandGroup(after: .toolbar) {
-                // Not disabled while refreshing: Commands don't follow the model, and a second refresh is ignored.
-                Button("Refresh") { Task { await model.refresh() } }
-                    .keyboardShortcut("r")
-                Button("Read the Lists Again") { Task { await model.reload() } }
-                    .keyboardShortcut("r", modifiers: [.command, .option])
-            }
-        }
+        // Every menu item is a command of `AppCommands`.
+        .commands { AppCommandMenus(model: model) }
 
         Settings {
             SettingsWindow(preferences: model.preferences, model: model)
@@ -59,6 +39,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let appearance = ProcessInfo.processInfo.environment["REDPEN_APPEARANCE"] {
             NSApp.appearance = NSAppearance(named: appearance == "dark" ? .darkAqua : .aqua)
         }
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        CommandMenus.refreshBeforeKeys()
     }
 
     // The menu bar extra keeps the app open with no window, to bring one back on a pull request.

@@ -37,6 +37,9 @@ import SwiftUI
 ///   `sheet-shot <png>`, `dismiss-alert`; checks `expect-files <n>`, `expect-viewed <n>`, `expect-note <n>
 ///   <ink|resolved|open|promoted|unpromoted…>`, `expect-draft <on lines> <in summary>`, `expect-sheet <shown|none>`,
 ///   `expect-said <words>` (the sheet's or the alert's).
+/// - The commands' and the palette's, in `DriverCommands.swift`: `menu-tree`, `commands`, `run-command`,
+///   `expect-command`, `palette…` and `expect-palette…`. `key` brings the menus up to date before a key equivalent, as
+///   the app does.
 /// - On the Forge and Checks, in `DriverActions.swift`: `forge-…`, `checks-…` and their `expect-…` checks. The Changes menu follows the key window, which a hidden run hasn't, so these act on the
 ///   model as its items do.
 ///
@@ -251,6 +254,8 @@ struct Driver: NSViewRepresentable {
                 return await agentStep(word, rest)
             case let word where word.hasPrefix("lists-"):
                 return await listsStep(word, rest)
+            case let word where DriverCommandSteps.words.contains(word):
+                return await commandStep(word, rest)
             case "menu-dump":
                 return menuDump(rest)
             case "app-state":
@@ -404,6 +409,8 @@ struct Driver: NSViewRepresentable {
                     } else if !equivalent {
                         window.sendEvent(event)
                     } else if type == .keyDown {
+                        // As the app does before a key reaches the menus (`CommandMenus.refreshBeforeKeys`).
+                        CommandMenus.refresh()
                         let menu = NSApp.mainMenu?.performKeyEquivalent(with: event) == true
                         let taken = menu || window.performKeyEquivalent(with: event)
                         say(taken ? "\(keys) taken by the \(menu ? "menus" : "window")" : "no one took \(keys)")

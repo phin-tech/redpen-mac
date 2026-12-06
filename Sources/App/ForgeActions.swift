@@ -208,47 +208,6 @@ extension Engine {
     }
 }
 
-/// On the Forge, in the Pull Request menu and a row's menu: what's done to a pull request there, each asking first for
-/// what it needs. It acts on the pull request it was given, which the menu bar has from the focused window.
-struct ForgeMenu: View {
-    let model: AppModel
-    let pull: PullRow?
-
-    var body: some View {
-        Menu("On the Forge", systemImage: "arrow.up.forward.square") {
-            asking(.comment, "Comment…")
-            asking(.approve, "Approve…")
-            asking(.requestChanges, "Request Changes…")
-            Divider()
-            ForEach(ForgeMerge.allCases, id: \.self) { merge in
-                Button(merge.menuTitle) { if let pull { model.confirm(merge, of: pull) } }
-            }
-            acting(.updateBranch, "Update Branch")
-            Divider()
-            if pull?.draft == true {
-                acting(.readyForReview, "Mark Ready for Review")
-            } else {
-                acting(.convertToDraft, "Convert to Draft")
-            }
-            asking(.reviewers, "Request Reviewers…")
-            asking(.addLabels, "Add Labels…")
-            asking(.removeLabels, "Remove Labels…")
-            Divider()
-            asking(.close, "Close…")
-            acting(.reopen, "Reopen")
-        }
-        .disabled(pull == nil)
-    }
-
-    private func asking(_ ask: ForgeAsk, _ title: String) -> some View {
-        Button(title) { if let pull { model.ask(ask, about: pull) } }
-    }
-
-    private func acting(_ action: ForgeAction, _ title: String) -> some View {
-        Button(title) { if let pull { Task { await model.act(action, on: pull) } } }
-    }
-}
-
 /// The sheet asking for an action's words.
 struct ForgeSheet: View {
     @Bindable var model: AppModel

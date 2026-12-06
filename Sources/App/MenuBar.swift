@@ -25,7 +25,7 @@ struct MenuBarMenu: View {
         }
         Divider()
         Button("Open Red Pen") { show(nil, keepPlace: true) }
-        Button("Refresh") { Task { await model.refresh() } }
+        Button("Refresh") { AppCommands.run("queue.refresh", model) }
             .keyboardShortcut("r")
             .disabled(model.fetch.refreshing)
         Button("Settings…") {
@@ -69,19 +69,5 @@ extension AppModel {
     /// The Review Queue's pull requests, as the menu bar lists them, whatever the window is showing.
     var reviewQueue: [PullRow] {
         sections.filter { Place.review.holds($0.kind) }.flatMap(\.pulls)
-    }
-}
-
-/// Add Account… in the Red Pen menu: Settings on its Accounts pane, with the sheet open.
-struct AddAccountCommand: View {
-    let preferences: Preferences
-    @Environment(\.openSettings) private var openSettings
-
-    var body: some View {
-        Button("Add Account…") {
-            preferences.pane = .accounts
-            preferences.addingAccount = true
-            openSettings()
-        }
     }
 }

@@ -67,27 +67,3 @@ extension AppModel {
         changes?.version = loads
     }
 }
-
-/// The View menu's part for the diff: moving from change to change and file to file, and what's shown.
-struct DiffCommands: Commands {
-    let model: AppModel
-
-    var body: some Commands {
-        CommandGroup(after: .sidebar) {
-            Divider()
-            Button("Next Change") { model.diff.ask(.nextChange) }
-                .keyboardShortcut(.downArrow, modifiers: [.command, .control])
-            Button("Previous Change") { model.diff.ask(.previousChange) }
-                .keyboardShortcut(.upArrow, modifiers: [.command, .control])
-            Button("Next File") { model.diff.ask(.nextFile) }
-                .keyboardShortcut(.downArrow, modifiers: [.command, .control, .option])
-            Button("Previous File") { model.diff.ask(.previousFile) }
-                .keyboardShortcut(.upArrow, modifiers: [.command, .control, .option])
-            Toggle("Hide Whitespace", isOn: Binding(
-                get: { model.diff.hidesWhitespace },
-                set: { hides in Task { await model.setHidesWhitespace(hides) } }))
-                .keyboardShortcut("w", modifiers: [.command, .control])
-            Divider()
-        }
-    }
-}

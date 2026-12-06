@@ -2,10 +2,13 @@
 
 The keyboard follows the Mac's own conventions: every command is in a menu with its key, so Help's search finds it,
 and lists, sheets and text use the standard keys. `scripts/drive light shortcuts` prints every menu key and fails on
-one used twice.
+one used twice, and `scripts/drive light commands` fails on a menu item that isn't a command of
+`Sources/App/Commands/CommandList.swift` or a key that differs between the two. Every key below that's a menu item's
+is a command's `key` there; add a key by adding it to its command.
 
 | Key | What | Checked hidden |
 |---|---|---|
+| ⌘K | Command Palette… (View): ↑ ↓ choose, Return runs, Escape closes, `#` for pull requests | ⌘K and the palette's keys foreground; `palette…` steps hidden |
 | ⌘O | Open Local Changes… | yes |
 | ⌘R | Read the lists again (Refresh, once it fetches) | yes |
 | ⌃⌘1 … ⌃⌘6 | Go to Everything, Review Queue, Team Requests, Your Pulls, Following, Picked | yes |
@@ -15,13 +18,13 @@ one used twice.
 | ⌥⌘O | Open in browser | not run: it opens the browser |
 | ⇧⌘C | Copy the branch name | foreground |
 | ⌘C | Copy the selected pull request's link (in the list) | foreground |
-| ⌥⌘1 / 2 / 3 | Snooze 3 hours / until tomorrow / until Monday | foreground |
+| ⌥⌘1 / 2 / 3 | Snooze 3 hours / until tomorrow / until Monday, the row selected when the key is pressed | foreground (`bug` drive in the report) |
 | ⌥⌘4 | Snooze Until… (calendar, presets, typed time) | foreground |
-| ⌘⌫, or ⌫ in the list | Dismiss until something happens | foreground |
+| ⌘⌫, or ⌫ in the list | Dismiss until something happens | not by a drive: the driver's ⌘⌫ reaches no menu item, hidden or in front (its Delete isn't matched to the item's backspace), so this wants a real keystroke |
 | ⌘Z / ⇧⌘Z | Undo / Redo a Snooze or Dismiss | yes (through the undo manager) |
-| ⌥⌘I | Show the inspector (the tour) | yes |
-| ⌥⌘K | Show Checks (⇧⌘3 would follow ⇧⌘1/2, but it's the Mac's screenshot) | listed by `shortcuts`; acts through `@FocusedValue`, so foreground |
-| ⌘1 … ⌘9 | Go to Saved Search 1 to 9 | foreground (the Go menu lists them from a focused value) |
+| ⌥⌘I | View › Show or Hide the Tour (the inspector, and the toolbar's Tour toggle) | yes |
+| ⌥⌘K | Show Checks (⇧⌘3 would follow ⇧⌘1/2, but it's the Mac's screenshot) | `commands` holds it to its item; `expect-command` |
+| ⌘1 … ⌘9 | Go to Saved Search 1 to 9 | `commands` (each Saved Search's slot is a command, `go.search-1`…) |
 | ⌥⌘S | Save Search… | foreground |
 | Space, Return in the search field | Make a whole filter (`repo:x`) a token | foreground (drive sets the text: `lists-type`) |
 | ⌃⌘S | Show or hide the sidebar | system |
@@ -34,5 +37,14 @@ one used twice.
 | ⌘C / ⌘A in the diff | Copy the selected text (or lines), select the file's text | sent to the diff; the menu's key needs the foreground |
 | Escape in the diff | Clear the selected text | yes |
 | Drag, double, triple click | Select text across lines, a word, a line | yes, as events sent to the diff's view |
+
+| ⌘L / ⌘. | Ask the Agent… / Stop Answering | `commands` holds it to its item |
+| ⌥⌘A, ⌥⌘0 | Show or Hide the Agent; switch its conversation between the pull request and all | `commands` holds it to its item |
+| ⌃⌥⌘1 … ⌃⌥⌘5 | The first five prompts about the selected pull request (Ask) | `commands` holds it to its item |
+| ⇧⌘1 / ⇧⌘2 | Show Description / Changes | `commands` holds it to its item |
+| ⌥⌘N, ⌥⌘E, ⌥⌘P, ⌥⌘⌫ | Add Note, Resolve or Reopen Note, Add to or Leave Out of Review, Delete Note | `commands` holds it to its item |
+| ⌃⌥1 … ⌃⌥4 | Ink: Wrong, Consider, Note, House Note | `commands` holds it to its item |
+| ⌥⌘V | Mark File Viewed | `commands` holds it to its item |
+| ⌘Return | Review… (in the changes; Add the note while one's being written) | `commands` holds it to its item |
 
 "Foreground" rows are SwiftUI key handling, which needs the app active; they wait for a run Sam allows.

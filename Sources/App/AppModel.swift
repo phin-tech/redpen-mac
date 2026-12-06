@@ -99,6 +99,8 @@ final class AppModel {
     let agent: AgentModel
     /// The filter, the Saved Searches and the sheets asking for a time (`Lists.swift`).
     let lists = ListsModel()
+    /// The command palette, ⌘K (`Commands/Palette.swift`).
+    let palette = PaletteModel()
     /// How the diff is shown, and the moves the menus ask of it (`DiffCommands.swift`).
     let diff = DiffState()
 

@@ -55,7 +55,13 @@ is a command's `key` there; add a key by adding it to its command.
 | ⌥⌘V | Mark File Viewed | `commands` holds it to its item |
 | ⌃⌥⌘V | Validate the Comment… (Changes; the GPUI app's ⇧V, a single key the native diff doesn't take) | `commands` holds it to its item; `ai-validate…` steps |
 | Return in a tour stop's box | Ask the agent about that stop | `ai-tour-ask` sends as it does |
-| ⌘Return | Review… (in the changes; Add the note while one's being written) | `commands` holds it to its item |
+| ⌃⌘] / ⌃⌘[ | Next / Previous Conflict (Changes › Conflicts) | `commands` holds it to its item |
+| ⌃⌥⌘← / ⌃⌥⌘→ | Keep Current / Keep Incoming, for the conflict shown | yes (`key ctrl-opt-cmd-left` in the `conflicts-` drive) |
+| ⌃⌥⌘B, ⌃⌥⌘E | Keep Both; Edit the Lines… | `commands` holds it to its item; `run-command` |
+| ⌃⌥⌘P | Apply the Agent's Resolution | `commands` holds it to its item; `run-command` |
+| ⌘S | Save and Stage the File (conflicts) | yes (`key cmd-s`) |
+| ⌥⌘Return | Finish the Merge / Apply and Continue (conflicts). ⇧⌘Return would read better, but the menus give it to ⌘Return's Send a Round | yes (`key opt-cmd-return`) |
+| ⌘Return | Review… in a pull request's changes, Send a Round… in Local Changes (Add the note while one's being written) | `commands` holds it to its item; `run-command changes.review` in the `round-` drive |
 | ⌃⇧1 … ⌃⇧9 | Open With your first nine commands (Pull Request › Open With) | `commands` holds it to its item; `shell-open-with` runs one |
 | ⌃⌥⌘Space | From any app: bring Red Pen Native forward (`hotkey` in the settings file, Settings › General; not a menu key) | registering a stand-in key and its handler are (`shell-hotkey-register`, `shell-hotkey-press`); a real press needs the foreground |
 

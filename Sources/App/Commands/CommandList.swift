@@ -11,7 +11,7 @@ import SwiftUI
 enum AppCommands {
     static let all: [AppCommand] =
         app + aroundApp + file + edit + viewTop + view + pullRequest + pullRequestTriage + openWith + go + ask
-        + changes
+        + changes + conflicts
 
     static func command(_ id: String) -> AppCommand? { byID[id] }
     private static let byID = Dictionary(all.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
@@ -383,12 +383,18 @@ enum AppCommands {
     private static func noteCommand(
         _ id: String, _ name: String, _ place: MenuPlace, key: CommandKey? = nil, keywords: [String] = [],
         title: @escaping (DiffNote) -> String? = { _ in nil },
+        localTitle: ((DiffNote) -> String?)? = nil,
         isEnabled: @escaping (DiffNote) -> Bool = { _ in true },
         isOn: ((DiffNote?) -> Bool)? = nil,
         _ action: NoteAction
     ) -> AppCommand {
         AppCommand(id: id, name: name, place: place, key: key, keywords: keywords + ["note"],
-                   title: { $0.note.flatMap(title) }, isEnabled: { $0.note.map(isEnabled) ?? false },
+                   title: { context in
+                       // Local Changes' notes go to their agent in a Round, not in a review.
+                       let local = context.model.showsLocalChanges ? localTitle : nil
+                       return context.note.flatMap { (local ?? title)($0) }
+                   },
+                   isEnabled: { $0.note.map(isEnabled) ?? false },
                    isOn: isOn.map { isOn in { isOn($0.note) } }) { context in
             if let note = context.note { Task { await context.model.perform(action, on: note) } }
         }
@@ -413,8 +419,9 @@ enum AppCommands {
                     key: CommandKey("e", [.command, .option]), keywords: ["reopen", "done"],
                     title: { $0.resolved ? "Reopen Note" : nil }, .resolve),
         noteCommand("changes.promote", "Add to Review", MenuPlace(spot: .changes, section: 1),
-                    key: CommandKey("p", [.command, .option]), keywords: ["promote", "post"],
+                    key: CommandKey("p", [.command, .option]), keywords: ["promote", "post", "round"],
                     title: { $0.promoted ? "Leave Out of Review" : nil },
+                    localTitle: { $0.promoted ? "Leave Out of Round" : "Add to Round" },
                     isEnabled: { $0.kind != .house && !$0.posted }, .promote),
     ] + NoteInk.allCases.map { ink in
         noteCommand("changes.ink-\(ink)", ink.title,
@@ -448,9 +455,13 @@ enum AppCommands {
                    keywords: ["file", "name"], isEnabled: { $0.targetFile != nil }) { context in
             if let file = context.targetFile { copy(file) }
         },
+        // In Local Changes it sends a Round to the agent writing them (`Rounds.swift`) instead.
         AppCommand(id: "changes.review", name: "Review…", place: MenuPlace(spot: .changes, section: 3),
-                   key: CommandKey(key: .return), keywords: ["post", "submit", "approve"],
-                   isEnabled: { $0.model.showsPullChanges }) { $0.model.openReview() },
+                   key: CommandKey(key: .return), keywords: ["post", "submit", "approve", "round", "agent", "poll"],
+                   title: { $0.model.showsLocalChanges ? "Send a Round…" : nil },
+                   isEnabled: { $0.model.showsPullChanges || $0.model.showsLocalChanges }) { context in
+            if context.model.showsLocalChanges { context.model.openRound() } else { context.model.openReview() }
+        },
     ]
 }
 

@@ -15,6 +15,7 @@ mod actions;
 mod agent;
 mod agent_settings;
 mod cli;
+mod conflicts;
 mod conversation;
 mod diff;
 mod following;
@@ -33,6 +34,7 @@ mod picks;
 mod prompts;
 mod queue;
 mod review;
+mod rounds;
 mod settings;
 mod specialists;
 mod stacks;
@@ -49,6 +51,10 @@ pub use agent_settings::{
     SpecialistRow, SpecialistsPlan,
 };
 pub use cli::{CliState, Installed, cli_state, install_command, install_skill};
+pub use conflicts::{
+    ConflictFileKind, ConflictFileView, ConflictHunkView, ConflictKind, ConflictProposalView,
+    ConflictsStep, ConflictsView, FilePick, FileResolution, HunkChoice, HunkPick, ProposalPick,
+};
 pub use conversation::{Said, SaidKind};
 pub use diff::{DiffFile, DiffLine, LineKind, Span, SpanKind, ignore_whitespace, parse_patch};
 pub use following::FollowRow;
@@ -68,6 +74,7 @@ pub use picks::{PullState, names_pull};
 pub use prompts::{AgentPrompt, PromptScope};
 pub use queue::{CheckState, PullLabel, PullMark, PullRow, PullStack, QueueSection, SectionKind};
 pub use review::{ForgeComment, NoteInk, RemovedNote, ReviewComment, ReviewDraft, ReviewVerdict};
+pub use rounds::RoundDraft;
 pub use settings::{AgentChoice, AgentOption, ExcludedRepo, SettingsRecord};
 pub use specialists::{SpecialistsListener, SpecialistsRun};
 pub use tour::{NodeChange, TourDiagram, TourEdge, TourNode, TourStop, TourView};

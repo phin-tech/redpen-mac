@@ -1062,7 +1062,12 @@ final class NoteCell: NSView {
 
     static func look(of note: DiffNote) -> Look {
         var tags = [note.by]
-        if note.posted { tags.append("Posted") } else if note.promoted { tags.append("In Review") }
+        // Local Changes' notes go to their agent in a Round, not to a Forge.
+        if note.posted {
+            tags.append(note.local ? "Sent" : "Posted")
+        } else if note.promoted {
+            tags.append(note.local ? "In Round" : "In Review")
+        }
         if note.resolved { tags.append("Resolved") }
         return Look(heading: note.kind.title.uppercased(), tags: tags, body: note.body, color: note.kind.color,
                     faded: note.resolved)

@@ -237,8 +237,8 @@ extension AppModel {
                 subject, path: path, line: number, oldSide: line.new == nil, code: line.text, ink: ink, body: body)
             await reloadMarks()
             let ref = NoteRef(id)
-            registerUndo("Add Note", undo: { model in await model.deleteNote(ref) },
-                         redo: { model in await model.restoreNote(ref) })
+            registerUndo("Add Note", undo: { model in await model.deleteThread(ref) },
+                         redo: { model in await model.restoreThread(ref) })
         } catch {
             reviewing.problem = said(error)
         }
@@ -278,37 +278,12 @@ extension AppModel {
                      redo: { model in await model.act { try await $0.ink(note.id, ink, subject) } })
     }
 
+    /// Deletes `note` with its replies, as the database does; Undo puts back all of them.
     func delete(_ note: DiffNote) async {
         let ref = NoteRef(note.id)
-        guard await deleteNote(ref) else { return }
-        if reviewing.selectedNote == note.id { reviewing.selectedNote = nil }
-        registerUndo("Delete Note", undo: { model in await model.restoreNote(ref) },
-                     redo: { model in await model.deleteNote(ref) })
-    }
-
-    /// The notes deleted in this run, by the id they had, so Undo can put each back.
-    @discardableResult
-    private func deleteNote(_ ref: NoteRef) async -> Bool {
-        guard let engine else { return false }
-        do {
-            let removed = try await engine.delete(ref.id)
-            removedNotes[ref.id] = removed
-            await reloadMarks()
-            return true
-        } catch {
-            reviewing.problem = said(error)
-            return false
-        }
-    }
-
-    private func restoreNote(_ ref: NoteRef) async {
-        guard let engine, let removed = removedNotes.removeValue(forKey: ref.id) else { return }
-        do {
-            ref.id = try await engine.restore(removed)
-            await reloadMarks()
-        } catch {
-            reviewing.problem = said(error)
-        }
+        guard await deleteThread(ref) else { return }
+        registerUndo("Delete Note", undo: { model in await model.restoreThread(ref) },
+                     redo: { model in await model.deleteThread(ref) })
     }
 
     /// Runs one call on the engine, then reads the notes again; false, and says why, if it failed.
@@ -367,9 +342,9 @@ extension AppModel {
 
     // MARK: Review
 
-    /// Notes waiting to go in your review.
+    /// Notes waiting to go in your review: not replies or Answers, which go to their own threads.
     var promotedNotes: [DiffNote] {
-        changes?.notes.filter { $0.promoted && !$0.posted } ?? []
+        changes?.notes.filter { $0.promoted && !$0.posted && $0.replyTo == nil && $0.answers == nil } ?? []
     }
 
     func openReview() {
@@ -406,9 +381,6 @@ extension AppModel {
         }
     }
 }
-
-/// Deleted notes, kept for Undo; outside the model's observed state since no view shows them.
-@MainActor private var removedNotes: [Int64: RemovedNote] = [:]
 
 /// What went wrong, in the engine's own words rather than its error's case.
 func said(_ error: Error) -> String {
@@ -473,10 +445,6 @@ extension Engine {
     @concurrent func ink(_ id: Int64, _ ink: NoteInk, _ subject: String) async throws {
         try core.setNoteInk(id: id, ink: ink, subject: subject)
     }
-
-    @concurrent func delete(_ id: Int64) async throws -> RemovedNote { try core.deleteNote(id: id) }
-
-    @concurrent func restore(_ note: RemovedNote) async throws -> Int64 { try core.restoreNote(note: note) }
 
     @concurrent func viewed(_ subject: Subject, _ path: String, _ viewed: Bool) async throws {
         try core.setViewed(subject: subject.key, patch: subject.patch, path: path, viewed: viewed)

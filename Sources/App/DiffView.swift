@@ -21,12 +21,15 @@ struct DiffView: NSViewRepresentable {
     var look = RowsLook()
     /// ⇧S in the diff: only what's new since the last look, or everything.
     var toggleSince: () -> Void = {}
+    /// Replies, edits, suggestions and Answers (`NotesFinished.swift`).
+    var notes = NotesWiring()
 
     func makeCoordinator() -> DiffController {
         let controller = DiffController()
         // A new view starts from the moves already asked of an earlier one, rather than making the last one again.
         controller.moves = moves
         controller.composeRequests = composeRequests
+        controller.composeAsks = notes.asks
         return controller
     }
 
@@ -39,10 +42,15 @@ struct DiffView: NSViewRepresentable {
         controller.act = act
         controller.toggleViewed = toggleViewed
         controller.toggleSince = toggleSince
+        controller.notes = notes
         controller.show(changes, look: look)
         if composeRequests != controller.composeRequests {
             controller.composeRequests = composeRequests
             controller.compose(at: controller.selectedLineRow)
+        }
+        if notes.asks != controller.composeAsks {
+            controller.composeAsks = notes.asks
+            controller.compose(notes.ask, suggesting: notes.suggesting)
         }
         if moves != controller.moves {
             controller.moves = moves
@@ -72,6 +80,8 @@ enum DiffRow {
     case comment(ForgeComment)
     /// The tour's stop last gone to, under its lines.
     case stop(PinnedStop)
+    /// A House note file from the repository, under the lines its code is on, or under its file's heading.
+    case house(HouseFile)
     case composer(path: String, DiffLine)
 
     var path: String? {
@@ -81,6 +91,7 @@ enum DiffRow {
         case .note(let note): note.path
         case .comment(let comment): comment.path
         case .stop(let stop): stop.path
+        case .house(let file): file.path
         }
     }
 }
@@ -89,6 +100,10 @@ enum DiffRow {
 enum NoteAction {
     case resolve, promote, delete
     case ink(NoteInk)
+    /// Open the box for a reply, or for the note's words again.
+    case reply, edit
+    /// Propose a House note as a file in the repository.
+    case propose
 }
 
 @MainActor enum Metrics {
@@ -119,6 +134,8 @@ enum NoteAction {
     }
     static let noteWidth: CGFloat = 620
     static let composer: CGFloat = 146
+    /// The box's extra height while it suggests a change, for the code.
+    static let suggestion: CGFloat = 104
     /// The least the box for a note needs across: its ink picker and its buttons.
     static let composerWidth: CGFloat = 560
 }
@@ -140,7 +157,12 @@ enum NoteAction {
     private var unfolded = Set<LineKey>()
     /// The box a note is being written in, kept while it's open so what's typed survives the rows being made again.
     private var composerView: NSView?
+    /// What's typed in that box, and what it's for.
+    private(set) var composerDraft: ComposerDraft?
     var composeRequests = 0
+    /// Counts asks for the box's other targets: a reply, an edit, an Answer.
+    var composeAsks = 0
+    var notes = NotesWiring()
     var moves = 0
     /// The text selected across lines (`DiffSelection.swift`), and the drag making it.
     var textSelection: TextSelection?
@@ -176,6 +198,21 @@ enum NoteAction {
             guard let self, let note = note(at: table.selectedRow) else { return }
             act(.delete, note)
         }
+        // r and ⇧E, as in the GPUI app: a reply to the selected note, or an Answer to the selected comment; the note's
+        // words again.
+        table.reply = { [weak self] in
+            guard let self else { return }
+            if let note = note(at: table.selectedRow) {
+                compose(.reply(note))
+            } else if case .comment(let comment)? = rows[safe: table.selectedRow], notes.canSuggest,
+                      comment.id != nil {
+                compose(.answer(comment))
+            }
+        }
+        table.edit = { [weak self] in
+            guard let self, let note = note(at: table.selectedRow), !note.posted else { return }
+            compose(.edit(note))
+        }
         table.copyLines = { [weak self] in self?.copyText() }
         table.selectAllLines = { [weak self] in self?.selectAllText() }
         table.move = { [weak self] move in self?.go(move) }
@@ -209,7 +246,7 @@ enum NoteAction {
         if look.split { fitColumn() }
         let cards = IndexSet(rows.indices.filter {
             switch rows[$0] {
-            case .note, .comment, .stop: true
+            case .note, .comment, .stop, .house: true
             default: false
             }
         })
@@ -244,7 +281,10 @@ enum NoteAction {
         let selectedNote = note(at: table.selectedRow)?.id
         let selectedLine = samePlace ? lineKey(at: table.selectedRow) : nil
         let composing = samePlace ? composingOn() : nil
-        if composing == nil { composerView = nil }
+        if composing == nil {
+            composerView = nil
+            composerDraft = nil
+        }
         shown = (key, changes.version, look)
         self.look = look
         Metrics.use(scale: look.textScale)
@@ -254,9 +294,10 @@ enum NoteAction {
         let madeIn = started.duration(to: .now)
         rows = made.rows
         if let composing, let at = rows.firstIndex(where: { $0.holds(composing.key) }) {
-            rows.insert(.composer(path: composing.key.path, composing.line), at: at + 1)
+            rows.insert(.composer(path: composing.key.path, composing.line), at: afterMarks(at))
         } else {
             composerView = nil
+            composerDraft = nil
         }
         contentWidth = Metrics.gutter + CGFloat(made.longest + 4) * Metrics.character
         fitColumn()
@@ -375,19 +416,89 @@ enum NoteAction {
         closeComposer()
         let key = LineKey(path, line)
         guard let at = rows.firstIndex(where: { $0.holds(key) }) else { return }
-        rows.insert(.composer(path: path, line), at: at + 1)
-        shiftSelection(from: at + 1, by: 1)
-        table.insertRows(at: [at + 1], withAnimation: .slideDown)
-        table.scrollRowToVisible(at + 1)
+        openComposer(path: path, line: line, under: at, for: .line)
     }
 
-    private func closeComposer() {
+    /// Opens the box for a reply to a note, its words again, or an Answer to a review comment, under the line it's on
+    /// and below what's on that line.
+    func compose(_ target: ComposeTarget, suggesting: Bool = false) {
+        if target == .line {
+            compose(at: selectedLineRow)
+            // Suggest a Change opens it suggesting, as tall as the code needs.
+            if suggesting, let draft = composerDraft, draft.target == .line {
+                draft.suggesting = true
+                composerResized()
+            }
+            return
+        }
+        closeComposer()
+        let found = rows.firstIndex { row in
+            switch (row, target) {
+            case (.note(let note), .reply(let wanted)), (.note(let note), .edit(let wanted)): note.id == wanted.id
+            case (.comment(let comment), .answer(let wanted)): comment == wanted
+            default: false
+            }
+        }
+        let oldSide = switch target {
+        case .reply(let note), .edit(let note): note.oldSide
+        case .answer(let comment): comment.oldSide
+        case .line: false
+        }
+        guard let found, let lineRow = (0..<found).last(where: { rows[$0].line(on: oldSide ? .old : .new) != nil }),
+              let path = rows[lineRow].path, let line = rows[lineRow].line(on: oldSide ? .old : .new)
+        else { return NSSound.beep() }
+        openComposer(path: path, line: line, under: lineRow, for: target)
+    }
+
+    private func openComposer(path: String, line: DiffLine, under lineRow: Int, for target: ComposeTarget) {
+        let at = afterMarks(lineRow)
+        composerDraft = ComposerDraft(target: target, code: line.text)
+        rows.insert(.composer(path: path, line), at: at)
+        shiftSelection(from: at, by: 1)
+        table.insertRows(at: [at], withAnimation: .slideDown)
+        table.scrollRowToVisible(at)
+    }
+
+    /// The row after `lineRow`'s line and everything under it: where the box for a note on it goes.
+    private func afterMarks(_ lineRow: Int) -> Int {
+        var at = lineRow + 1
+        while at < rows.count, isMark(at) { at += 1 }
+        return at
+    }
+
+    /// Keeps what the box says, as its target wants, and closes it.
+    func saveComposer() {
+        guard let draft = composerDraft, draft.canSave,
+              case .composer(let path, let line)? = rows.first(where: { if case .composer = $0 { true } else { false } })
+        else { return }
+        closeComposer()
+        if draft.target == .line && !draft.suggesting {
+            addNote(path, line, draft.ink, draft.text)
+        } else {
+            notes.save(path, line, draft)
+        }
+    }
+
+    /// The box grew or shrank, as it does showing the code of a suggestion.
+    private func composerResized() {
+        guard let at = rows.firstIndex(where: { if case .composer = $0 { true } else { false } }) else { return }
+        table.noteHeightOfRows(withIndexesChanged: [at])
+    }
+
+    func closeComposer() {
         guard let at = rows.firstIndex(where: { if case .composer = $0 { true } else { false } }) else { return }
         rows.remove(at: at)
         composerView = nil
+        composerDraft = nil
         shiftSelection(from: at + 1, by: -1)
         table.removeRows(at: [at], withAnimation: .slideUp)
         table.window?.makeFirstResponder(table)
+        // The box's text view gives up the keys only once it's gone, after this pass; until then r, n and the rest
+        // would go nowhere.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, composerDraft == nil else { return }
+            table.window?.makeFirstResponder(table)
+        }
     }
 
     @objc private func noteClicked() { compose(at: table.clickedRow) }
@@ -444,9 +555,16 @@ enum NoteAction {
                 look.oldSideMarks || rows[row].line(on: textSide)?.new != nil
             _ = add("Copy Lines", #selector(copyClicked), false)
         case .note(let note):
+            _ = add("Reply…", #selector(replyClicked), false)
+            if !note.posted { _ = add("Edit…", #selector(editClicked), false) }
             _ = add(note.resolved ? "Reopen" : "Resolve", #selector(resolveClicked), false)
-            if note.kind != .house && !note.posted {
+            if note.answers != nil {
+                _ = add("Post Reply", #selector(promoteClicked), false).isEnabled = !note.posted
+            } else if note.kind != .house && !note.posted && note.replyTo == nil {
                 _ = add(note.promoted ? "Leave Out of Review" : "Add to Review", #selector(promoteClicked), false)
+            }
+            if note.kind == .house && !note.posted && notes.canSuggest {
+                _ = add("Propose as a House Note File", #selector(proposeClicked), false)
             }
             let inks = NSMenu()
             for ink in NoteInk.allCases {
@@ -458,6 +576,8 @@ enum NoteAction {
             menu.addItem(withTitle: "Ink", action: nil, keyEquivalent: "").submenu = inks
             menu.addItem(.separator())
             _ = add("Delete Note", #selector(deleteClicked), false)
+        case .comment(let comment):
+            _ = add("Answer…", #selector(answerClicked), false).isEnabled = comment.id != nil && notes.canSuggest
         case .file(let file, let viewed):
             _ = add("Viewed", #selector(viewedClicked), viewed)
             _ = add("Copy Path", #selector(copyPathClicked), false).representedObject = file.path
@@ -470,6 +590,12 @@ enum NoteAction {
     @objc private func resolveClicked() { if let note = clickedNote { act(.resolve, note) } }
     @objc private func promoteClicked() { if let note = clickedNote { act(.promote, note) } }
     @objc private func deleteClicked() { if let note = clickedNote { act(.delete, note) } }
+    @objc private func proposeClicked() { if let note = clickedNote { act(.propose, note) } }
+    @objc private func replyClicked() { if let note = clickedNote { compose(.reply(note)) } }
+    @objc private func editClicked() { if let note = clickedNote { compose(.edit(note)) } }
+    @objc private func answerClicked() {
+        if case .comment(let comment)? = rows[safe: table.clickedRow] { compose(.answer(comment)) }
+    }
 
     @objc private func inkClicked(_ item: NSMenuItem) {
         guard let note = clickedNote, let ink = NoteInk.allCases.first(where: { $0.title == item.representedObject as? String })
@@ -492,8 +618,12 @@ enum NoteAction {
         let row = table.selectedRow
         let note = note(at: row)?.id
         let file = rows[safe: row]?.path
+        let comment: ForgeComment? = if case .comment(let comment)? = rows[safe: row] { comment } else { nil }
         // Told after this pass, since it changes state SwiftUI is drawing from.
-        DispatchQueue.main.async { [weak self] in self?.selected(note, file) }
+        DispatchQueue.main.async { [weak self] in
+            self?.selected(note, file)
+            self?.notes.selectComment(comment)
+        }
     }
 
     @objc private func copyClicked() {
@@ -534,7 +664,7 @@ enum NoteAction {
     /// A note, a comment or the pinned stop: what's under a line rather than a line.
     private func isMark(_ row: Int) -> Bool {
         switch rows[safe: row] {
-        case .note?, .comment?, .stop?: true
+        case .note?, .comment?, .stop?, .house?: true
         default: false
         }
     }
@@ -585,6 +715,7 @@ enum NoteAction {
         case .fold(let path, let lines)?: "\(path) fold of \(lines.count)"
         case .file(let file, _)?: "\(file.path)"
         case .note(let note)?: "note \(note.id)"
+        case .comment(let comment)?: "comment \(comment.id.map { "\($0)" } ?? "?")"
         default: "none"
         }
         return place
@@ -615,13 +746,14 @@ enum NoteAction {
         case .note(let note): NoteCell.height(of: note, width: noteWidth)
         case .comment(let comment): NoteCell.height(of: comment, width: noteWidth)
         case .stop(let stop): NoteCell.height(of: stop, width: noteWidth)
-        case .composer: Metrics.composer
+        case .house(let file): NoteCell.height(of: file, width: noteWidth)
+        case .composer: Metrics.composer + (composerDraft?.suggesting == true ? Metrics.suggestion : 0)
         }
     }
 
     func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool {
         switch rows[row] {
-        case .line, .pair, .fold, .note, .file: true
+        case .line, .pair, .fold, .note, .comment, .file: true
         default: false
         }
     }
@@ -657,14 +789,18 @@ enum NoteAction {
             return card(NoteCell(comment: comment), oldSide: comment.oldSide)
         case .stop(let stop):
             return card(NoteCell(stop: stop), oldSide: stop.oldSide)
-        case .composer(let path, let line):
+        case .house(let file):
+            return card(NoteCell(house: file), oldSide: false)
+        case .composer(_, let line):
             if let composerView { return composerView }
+            let draft = composerDraft ?? ComposerDraft(target: .line, code: line.text)
+            composerDraft = draft
             let composer = NSHostingView(rootView: Composer(
-                save: { [weak self] ink, body in
-                    self?.closeComposer()
-                    self?.addNote(path, line, ink, body)
-                },
+                draft: draft,
+                save: { [weak self] in self?.saveComposer() },
                 cancel: { [weak self] in self?.closeComposer() },
+                resized: { [weak self] in self?.composerResized() },
+                canSuggest: notes.canSuggest && line.new != nil,
                 leading: composerLeft(oldSide: line.new == nil)))
             let view = Visible(composer) { [weak self] in self?.scrollView.contentSize.width ?? 0 }
             composerView = view
@@ -739,6 +875,8 @@ extension Array {
 
 final class DiffTable: NSTableView {
     var noteOnSelection: () -> Void = {}
+    var reply: () -> Void = {}
+    var edit: () -> Void = {}
     var deleteSelection: () -> Void = {}
     var copyLines: () -> Void = {}
     var selectAllLines: () -> Void = {}
@@ -764,6 +902,10 @@ final class DiffTable: NSTableView {
             move(wanted)
         } else if plain && event.characters == "S" {
             since()
+        } else if plain && event.characters == "r" {
+            reply()
+        } else if plain && event.characters == "E" {
+            edit()
         } else if plain && event.keyCode == 53 && clearText() {
             // Escape takes a text selection away first, before anything around the diff has it.
         } else {
@@ -1047,9 +1189,12 @@ final class FileCell: NSView {
 }
 
 /// A note or a review comment under its line, as tall as its words, drawn in its ink: a bar down its left edge and
-/// its heading in the ink's colour, faded once resolved.
+/// its heading in the ink's colour, faded once resolved. A reply, or an Answer to a comment, is set in under what it
+/// answers, and a suggested change shows as the lines going and the lines coming.
 final class NoteCell: NSView {
     private static let padding: CGFloat = 10
+    /// How far a reply is set in under what it answers.
+    static let replyIndent: CGFloat = 28
 
     /// The heading, the words, and the colour; tags such as In Review follow the heading.
     struct Look {
@@ -1058,6 +1203,11 @@ final class NoteCell: NSView {
         var body: String
         var color: NSColor
         var faded: Bool
+        var indent: CGFloat = 0
+        /// The code a suggestion would replace, and what with.
+        var change: (old: String, new: String)?
+        /// A tour's stop is upright whatever notes are, as the GPUI app's card is.
+        var upright = false
     }
 
     private static func words(of look: Look) -> NSAttributedString {
@@ -1069,10 +1219,36 @@ final class NoteCell: NSView {
                 .font: NSFont.systemFont(ofSize: 11, weight: .medium), .foregroundColor: NSColor.secondaryLabelColor,
             ]))
         }
-        words.append(NSAttributedString(string: "\n" + look.body, attributes: [
-            .font: NSFont.systemFont(ofSize: 13), .foregroundColor: NSColor.labelColor,
-        ]))
+        if !look.body.isEmpty {
+            words.append(NSAttributedString(string: "\n" + look.body, attributes: [
+                .font: NoteWords.font(upright: look.upright),
+                .foregroundColor: look.upright ? NSColor.labelColor : NoteWords.color(ink: look.color),
+            ]))
+        }
+        if let change = look.change {
+            words.append(Self.change(change))
+        }
         return words
+    }
+
+    /// A suggested change as a small diff: the lines it replaces, then the lines it puts there.
+    private static func change(_ change: (old: String, new: String)) -> NSAttributedString {
+        let text = NSMutableAttributedString(string: "\n")
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.paragraphSpacingBefore = 4
+        func lines(_ code: String, mark: String, color: NSColor) {
+            for line in code.split(separator: "\n", omittingEmptySubsequences: false) {
+                text.append(NSAttributedString(string: "\(mark) \(line)\n", attributes: [
+                    .font: Metrics.font, .foregroundColor: NSColor.labelColor,
+                    .backgroundColor: color.withAlphaComponent(0.14), .paragraphStyle: paragraph,
+                ]))
+            }
+        }
+        lines(change.old, mark: "−", color: .systemRed)
+        if !change.new.isEmpty { lines(change.new, mark: "+", color: .systemGreen) }
+        // The last line's break would add a blank line under the code.
+        text.deleteCharacters(in: NSRange(location: text.length - 1, length: 1))
+        return text
     }
 
     static func width(in visible: CGFloat) -> CGFloat {
@@ -1081,32 +1257,51 @@ final class NoteCell: NSView {
 
     private static func height(of look: Look, width: CGFloat) -> CGFloat {
         let bounds = words(of: look).boundingRect(
-            with: NSSize(width: width - 2 * padding - 6, height: .greatestFiniteMagnitude),
+            with: NSSize(width: width - look.indent - 2 * padding - 6, height: .greatestFiniteMagnitude),
             options: [.usesLineFragmentOrigin, .usesFontLeading])
         return ceil(bounds.height) + 2 * padding + 10
     }
 
     static func look(of note: DiffNote) -> Look {
         var tags = [note.by]
-        if note.posted { tags.append("Posted") } else if note.promoted { tags.append("In Review") }
+        if note.answers != nil {
+            tags.append(note.posted ? "Posted" : "Draft, not on the Forge")
+        } else if note.posted {
+            tags.append(note.kind == .house ? "Proposed" : "Posted")
+        } else if note.promoted {
+            tags.append("In Review")
+        }
+        if note.suggestion != nil { tags.append("Suggests a change") }
+        if note.edited { tags.append("Edited") }
         if note.resolved { tags.append("Resolved") }
-        return Look(heading: note.kind.title.uppercased(), tags: tags, body: note.body, color: note.kind.color,
-                    faded: note.resolved)
+        let heading = note.answers != nil ? "ANSWER" : note.replyTo != nil ? "REPLY" : note.kind.title.uppercased()
+        return Look(heading: heading, tags: tags, body: note.body,
+                    color: note.answers != nil ? .systemPurple : note.kind.color, faded: note.resolved,
+                    indent: note.replyTo != nil || note.answers != nil ? replyIndent : 0,
+                    change: note.suggestion.map { (note.code, $0) })
     }
 
     static func look(of comment: ForgeComment) -> Look {
-        Look(heading: comment.author, tags: ["on the Forge"], body: comment.body, color: .systemPurple,
-             faded: comment.bot)
+        // A comment answering another in its thread is set in under the first.
+        let answering = comment.root != nil && comment.root != comment.id
+        return Look(heading: comment.author, tags: ["on the Forge"], body: comment.body, color: .systemPurple,
+                    faded: comment.bot, indent: answering ? replyIndent : 0)
+    }
+
+    static func look(of file: HouseFile) -> Look {
+        Look(heading: "HOUSE", tags: (file.by.isEmpty ? [] : [file.by]) + [file.file], body: file.body,
+             color: NoteInk.house.color, faded: false)
     }
 
     static func height(of note: DiffNote, width: CGFloat) -> CGFloat { height(of: look(of: note), width: width) }
     static func height(of comment: ForgeComment, width: CGFloat) -> CGFloat {
         height(of: look(of: comment), width: width)
     }
+    static func height(of file: HouseFile, width: CGFloat) -> CGFloat { height(of: look(of: file), width: width) }
 
     static func look(of stop: PinnedStop) -> Look {
         Look(heading: "TOUR · STOP \(stop.number)", tags: [stop.title], body: stop.body, color: .systemIndigo,
-             faded: false)
+             faded: false, upright: true)
     }
 
     static func height(of stop: PinnedStop, width: CGFloat) -> CGFloat { height(of: look(of: stop), width: width) }
@@ -1119,7 +1314,8 @@ final class NoteCell: NSView {
 
     convenience init(note: DiffNote) {
         self.init(look: Self.look(of: note))
-        setAccessibilityLabel("\(note.kind.title) by \(note.by)\(note.resolved ? ", resolved" : ""): \(note.body)")
+        let what = note.answers != nil ? "Answer" : note.replyTo != nil ? "Reply" : note.kind.title
+        setAccessibilityLabel("\(what) by \(note.by)\(note.resolved ? ", resolved" : ""): \(note.body)")
     }
 
     convenience init(stop: PinnedStop) {
@@ -1132,6 +1328,11 @@ final class NoteCell: NSView {
         setAccessibilityLabel("Review comment by \(comment.author): \(comment.body)")
     }
 
+    convenience init(house file: HouseFile) {
+        self.init(look: Self.look(of: file))
+        setAccessibilityLabel("House note from \(file.file): \(file.body)")
+    }
+
     private init(look: Look) {
         self.look = look
         super.init(frame: .zero)
@@ -1142,7 +1343,8 @@ final class NoteCell: NSView {
     required init?(coder: NSCoder) { fatalError("not made from a nib") }
 
     override func draw(_ dirtyRect: NSRect) {
-        let card = NSRect(x: left, y: 5, width: cardWidth ?? Self.width(in: bounds.width), height: bounds.height - 10)
+        let width = (cardWidth ?? Self.width(in: bounds.width)) - look.indent
+        let card = NSRect(x: left + look.indent, y: 5, width: width, height: bounds.height - 10)
         let shape = NSBezierPath(roundedRect: card, xRadius: 8, yRadius: 8)
         NSColor.controlBackgroundColor.setFill()
         shape.fill()
@@ -1161,50 +1363,85 @@ final class NoteCell: NSView {
     }
 }
 
+/// The box under a line for a note, a reply, a note's words again or an Answer. A new note on a line the pull request
+/// keeps or adds can suggest a change: the line's code, to edit into what it should be.
 struct Composer: View {
-    let save: (NoteInk, String) -> Void
+    @Bindable var draft: ComposerDraft
+    let save: () -> Void
     let cancel: () -> Void
+    /// The box grew or shrank.
+    var resized: () -> Void = {}
+    var canSuggest = false
     /// Where it starts: past the gutter, or side by side under the side the line is on.
     var leading = Metrics.gutter
-    @State private var text = ""
-    @State private var ink = NoteInk.note
     @FocusState private var focused: Bool
+
+    /// A reply and an Answer are in pencil, as the GPUI app writes them.
+    private var choosesInk: Bool {
+        switch draft.target {
+        case .line, .edit: true
+        case .reply, .answer: false
+        }
+    }
 
     var body: some View {
         VStack(alignment: .trailing, spacing: 6) {
             HStack {
-                Picker("Ink", selection: $ink) {
-                    ForEach(NoteInk.allCases, id: \.self) { ink in
-                        Label(ink.title, systemImage: ink.symbol).tag(ink)
-                    }
+                if let heading = draft.target.heading {
+                    Text(heading).font(.callout).foregroundStyle(.secondary).lineLimit(1)
                 }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .fixedSize()
-                .help("Choose the ink with ⌃⌥1 to ⌃⌥4")
+                if choosesInk {
+                    Picker("Ink", selection: $draft.ink) {
+                        ForEach(NoteInk.allCases, id: \.self) { ink in
+                            Label(ink.title, systemImage: ink.symbol).tag(ink)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .fixedSize()
+                    .help("Choose the ink with ⌃⌥1 to ⌃⌥4")
+                }
                 Spacer()
+                if canSuggest && draft.target == .line {
+                    Toggle("Suggest a Change", isOn: $draft.suggesting)
+                        .toggleStyle(.checkbox)
+                        .disabled(draft.ink == .house)
+                        .help("Put code in place of this line, which the author can commit from the Forge")
+                }
             }
             // The inks' keys, reachable while typing.
             .background {
-                ForEach(NoteInk.allCases, id: \.self) { ink in
-                    Button(ink.title) { self.ink = ink }
-                        .keyboardShortcut(KeyEquivalent(ink.digit), modifiers: [.control, .option])
-                        .opacity(0)
+                if choosesInk {
+                    ForEach(NoteInk.allCases, id: \.self) { ink in
+                        Button(ink.title) { draft.ink = ink }
+                            .keyboardShortcut(KeyEquivalent(ink.digit), modifiers: [.control, .option])
+                            .opacity(0)
+                    }
                 }
             }
-            TextEditor(text: $text)
+            TextEditor(text: $draft.text)
                 .font(.body)
                 .focused($focused)
                 .scrollContentBackground(.hidden)
                 .padding(4)
                 .background(Color(nsColor: .controlBackgroundColor), in: .rect(cornerRadius: 8))
                 .overlay(RoundedRectangle(cornerRadius: 8).stroke(.separator))
+            if draft.suggesting {
+                TextEditor(text: $draft.suggestion)
+                    .font(.system(size: 12, design: .monospaced))
+                    .scrollContentBackground(.hidden)
+                    .padding(4)
+                    .background(Color.green.opacity(0.08), in: .rect(cornerRadius: 8))
+                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(.separator))
+                    .frame(height: Metrics.suggestion - 6)
+                    .accessibilityLabel("The code to put in place of the line")
+            }
             HStack {
                 Button("Cancel", action: cancel).keyboardShortcut(.cancelAction)
-                Button("Add Note") { save(ink, text) }
+                Button(draft.target.title, action: save)
                     .keyboardShortcut(.return, modifiers: .command)
                     .buttonStyle(.borderedProminent)
-                    .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .disabled(!draft.canSave)
             }
         }
         .padding(.vertical, 6)
@@ -1213,5 +1450,9 @@ struct Composer: View {
         .padding(.trailing, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .onAppear { focused = true }
+        .onChange(of: draft.suggesting) { _, suggesting in
+            if suggesting && draft.ink == .house { draft.ink = .consider }
+            resized()
+        }
     }
 }

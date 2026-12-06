@@ -58,6 +58,8 @@ struct RowsLook: Equatable {
     var oldSideMarks = true
     /// The text size, as a share of the standard (`Shell.swift`).
     var textScale: CGFloat = 1
+    /// How notes' words are set, which their rows are measured by.
+    var noteStyle = NoteStyle(italic: true, font: "app", size: .same, inInk: false)
 }
 
 /// Where a driven run may read clones, and the head it gives the selected pull request, in place of its Forge's. With
@@ -79,7 +81,7 @@ extension AppModel {
     var rowsLook: RowsLook {
         RowsLook(split: diff.split, folds: changes?.look.wide != nil, wholeFiles: diff.wholeFiles,
                  hidden: diff.hidden, pinned: diff.pinned, oldSideMarks: changes?.look.sincePatch == nil,
-                 textScale: NativeState.shared.stored.textSize)
+                 textScale: NativeState.shared.stored.textSize, noteStyle: noting.style)
     }
 
     /// Parses what's shown again, composing every way it's shown: what's new or everything, whole files or not, and

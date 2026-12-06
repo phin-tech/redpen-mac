@@ -33,6 +33,8 @@ import SwiftUI
 /// - The lists' (filter, Saved Searches, Snooze until, Exclude), in `DriverLists.swift`: each starts `lists-`.
 /// - The lists' second part (marks, stacks, following, organizations, refreshing one), in `DriverLists2.swift`: each
 ///   starts `lists2-`.
+/// - Replies, edits, suggestions, Answers, House note files and how notes are set, in `DriverNotes.swift`: each starts
+///   `notes-` or `expect-notes-`.
 /// - How the diff looks, in `DriverLook.swift`: side by side, whole files, what's new, the kinds shown; each starts
 ///   `look-` or `expect-look`.
 /// - The diff's, in `DriverDiff.swift`: `diff-select`, `diff-drag`, `diff-click`, `diff-copy`, `diff-select-all`,
@@ -266,6 +268,8 @@ struct Driver: NSViewRepresentable {
                 return await agentWorkStep(word, rest, in: window)
             case let word where word.hasPrefix("look-") || word.hasPrefix("expect-look"):
                 return await lookStep(word, rest, in: window)
+            case let word where word.hasPrefix("notes-") || word.hasPrefix("expect-notes-"):
+                return await notesStep(word, rest, in: window)
             case let word where word.hasPrefix("agent-") || word.hasPrefix("expect-agent"):
                 return await agentStep(word, rest)
             case let word where word.hasPrefix("lists2-"):

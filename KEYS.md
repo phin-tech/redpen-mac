@@ -62,6 +62,9 @@ is a command's `key` there; add a key by adding it to its command.
 | ⌥⌘N, ⌥⌘E, ⌥⌘P, ⌥⌘⌫ | Add Note, Resolve or Reopen Note, Add to or Leave Out of Review, Delete Note | `commands` holds it to its item |
 | ⌃⌥1 … ⌃⌥4 | Ink: Wrong, Consider, Note, House Note | `commands` holds it to its item |
 | ⌥⌘V | Mark File Viewed | `commands` holds it to its item |
+| ⌃⌘R, or r in the diff | Reply… to the selected note, or Answer the Comment… selected | `commands` holds it to its item; `r` yes, as a key sent to the diff |
+| ⌃⌘E, or ⇧E in the diff | Edit Note… | `commands` holds it to its item; `E` yes, as a key sent to the diff |
+| ⌥⌘P on an Answer | Post Reply (the item Add to Review becomes) | `commands`; refused as driven |
 | ⌃⌥⌘V | Validate the Comment… (Changes; the GPUI app's ⇧V, a single key the native diff doesn't take) | `commands` holds it to its item; `ai-validate…` steps |
 | Return in a tour stop's box | Ask the agent about that stop | `ai-tour-ask` sends as it does |
 | ⌘Return | Review… (in the changes; Add the note while one's being written) | `commands` holds it to its item |

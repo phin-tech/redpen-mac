@@ -17,6 +17,7 @@ mod forge;
 mod holds;
 mod local;
 mod notes;
+mod prompts;
 mod queue;
 mod tour;
 
@@ -27,6 +28,7 @@ pub use forge::{CheckRow, Progress, Refreshed};
 pub use holds::Snooze;
 pub use local::LocalChanges;
 pub use notes::DiffNote;
+pub use prompts::{AgentPrompt, PromptScope};
 pub use queue::{CheckState, PullLabel, PullRow, QueueSection, SectionKind};
 pub use tour::{NodeChange, TourDiagram, TourEdge, TourNode, TourStop, TourView};
 

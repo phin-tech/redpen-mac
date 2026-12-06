@@ -90,9 +90,9 @@ The verdicts here are my suggestions, not decisions.
 | # | Feature | Engine | Verdict | POC | Native Mac note |
 |---|---|---|---|---|---|
 | 7.1 | MCP server and `redpen` commands | mcp | Core | keeps working | Stays Rust |
-| 7.2 | Agent panel: a conversation per pull request | Typecase | Core | | Rebuild; the largest part outside the app |
+| 7.2 | Agent panel: a conversation per pull request | Typecase | Core | Built: `scripts/drive` with injected events (`agent-say`…) and one real message, shots light and dark | `.inspector`, ⌥⌘A; ⌘L composer, ⌘. stops |
 | 7.3 | Choice of agent, model, effort; ACP; your MCP servers | Typecase | Later | | |
-| 7.4 | Built-in and own Prompts | core | Later | | |
+| 7.4 | Built-in and own Prompts | core | Later | Built: `cargo test` (prompts.rs), the `/` menu in a drive | Ask menu, ⌃⌥⌘1–5 |
 | 7.5 | Specialists, several agents at once | core, mcp | Later | | |
 | 7.6 | Validate a comment | core, mcp | Later | | |
 | 7.7 | Agent tours, with diagrams and threads | core, app | Later or Cut | | |

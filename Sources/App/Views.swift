@@ -24,12 +24,19 @@ struct RootView: View {
         } detail: {
             if case .local = model.destination {
                 ChangesDetail(model: model)
-            } else if let pull = model.pull {
-                PullDetail(model: model, pull: pull)
             } else {
-                ContentUnavailableView(
-                    "No Pull Request Selected", systemImage: "arrow.triangle.pull",
-                    description: Text("Choose one from the list."))
+                Group {
+                    if let pull = model.pull {
+                        PullDetail(model: model, pull: pull)
+                    } else {
+                        ContentUnavailableView(
+                            "No Pull Request Selected", systemImage: "arrow.triangle.pull",
+                            description: Text("Choose one from the list."))
+                    }
+                }
+                .inspector(isPresented: Bindable(model.agent).shown) {
+                    AgentPanel(model: model).inspectorColumnWidth(min: 300, ideal: 380, max: 600)
+                }
             }
         }
         .task { await model.reload() }

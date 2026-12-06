@@ -82,14 +82,18 @@ final class AppModel {
 
     private let engine: Engine?
     private var loads = 0
+    let agent: AgentModel
 
     init() {
+        var failure: String?
         do {
             engine = try Engine.open()
         } catch {
             engine = nil
-            self.error = "\(error)"
+            failure = "\(error)"
         }
+        agent = AgentModel(engine: engine)
+        error = failure
     }
 
     var place: Place {

@@ -16,6 +16,9 @@ import SwiftUI
 /// - `expect-rows <n>`, `expect-selected <key|none>`, `expect-notes <n>`: checks, said as `ok` or `FAILED` on stderr.
 /// - `state`: what's shown, on stderr. `rows`: each table's row heights, on stderr.
 /// - `shot <png>`: the window as it is. `quit`: ends, as the last step does.
+/// - The Agent panel's, in `DriverAgent.swift`: `agent-show`, `agent-all <on|off>`, `agent-stand-in`, `agent-send`,
+///   events as the agent would say them (`agent-say`, `agent-think`, `agent-tool`, `agent-tool-end`, `agent-done`,
+///   `agent-fail`, `agent-end`), `agent-wait`, `agent-state`, and `expect-agent…` checks.
 ///
 /// A slice of the app that needs a step adds a `case` to `run(_:_:)`; the rest of the file stays as it is.
 struct Driver: NSViewRepresentable {
@@ -27,7 +30,7 @@ struct Driver: NSViewRepresentable {
     func updateNSView(_ view: NSView, context: Context) {}
 
     final class Probe: NSView {
-        private let model: AppModel
+        let model: AppModel
         private var started = false
         private var failures = 0
 
@@ -125,6 +128,8 @@ struct Driver: NSViewRepresentable {
                 window.display()
                 try? await Task.sleep(for: .seconds(0.5))
                 save(window, to: rest)
+            case let word where word.hasPrefix("agent-") || word.hasPrefix("expect-agent"):
+                return await agentStep(word, rest)
             case "quit":
                 return false
             default:
@@ -146,7 +151,12 @@ struct Driver: NSViewRepresentable {
                         charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code)
                     {
                         // A button's shortcut is a key equivalent, which the window offers its views first.
-                        if command, type == .keyDown { _ = window.performKeyEquivalent(with: event) } else if !command {
+                        // Then the menu bar's, which a window off every screen isn't offered by itself.
+                        if command, type == .keyDown {
+                            if !window.performKeyEquivalent(with: event) {
+                                _ = NSApp.mainMenu?.performKeyEquivalent(with: event)
+                            }
+                        } else if !command {
                             window.sendEvent(event)
                         }
                     }
@@ -154,17 +164,17 @@ struct Driver: NSViewRepresentable {
             }
         }
 
-        private func check(_ passed: Bool, _ what: String) {
+        func check(_ passed: Bool, _ what: String) {
             if !passed { failures += 1 }
             say("\(passed ? "ok" : "FAILED"): \(what)")
         }
 
-        private func fail(_ why: String) -> Bool {
+        func fail(_ why: String) -> Bool {
             check(false, why)
             return false
         }
 
-        private func say(_ line: String) {
+        func say(_ line: String) {
             FileHandle.standardError.write(Data("\(line)\n".utf8))
         }
 

@@ -18,6 +18,8 @@ path = "src/bin/bindgen.rs"
 
 [dependencies]
 redpen-core = { path = "../../redpen/crates/core" }
+redpen-forges = { path = "../../redpen/crates/forges" }
+anyhow = "1"
 thiserror = "2"
 jiff = "0.2"
 uniffi = { version = "0.33", features = ["cli"] }

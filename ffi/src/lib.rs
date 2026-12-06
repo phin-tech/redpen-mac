@@ -12,6 +12,7 @@ use redpen_core::database::Database;
 
 mod conversation;
 mod diff;
+mod forge;
 mod holds;
 mod local;
 mod notes;
@@ -20,6 +21,7 @@ mod tour;
 
 pub use conversation::{Said, SaidKind};
 pub use diff::{DiffFile, DiffLine, LineKind, Span, SpanKind, parse_patch};
+pub use forge::{CheckRow, Progress, Refreshed};
 pub use holds::Snooze;
 pub use local::LocalChanges;
 pub use notes::DiffNote;

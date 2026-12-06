@@ -5,14 +5,17 @@ import SwiftUI
 /// checked as it hears a real agent, with none running.
 ///
 /// - `agent-show`: shows the panel. `agent-all <on|off>`: about all pull requests, or the selected one.
-/// - `agent-stand-in`: a stand-in where the agent would start, which only remembers what it's sent.
-/// - `agent-send <text>`: sends as the composer does.
+/// - `agent-stand-in [short]`: a stand-in where the agent would start, which only remembers what it's sent. Stop ends
+///   it, as it does Claude Code, or with `short` stops it short, as a Pi.
+/// - `agent-send <text>`: sends as the composer does. `agent-stop`: as ⌘. does.
 /// - `agent-say <text>`, `agent-think <text>`, `agent-tool <name> <label>`, `agent-tool-end [failed]` (the last tool
 ///   still running), `agent-done`, `agent-fail <why>`, `agent-end <why>`: as the agent would say them.
 /// - `agent-wait [seconds]`: until the agent's answered, two minutes unless said.
 /// - `agent-state`: the conversation shown, on stderr.
 /// - `expect-agent <n>` things said, `expect-agent-busy <yes|no>`, `expect-agent-sent <n>` to the stand-in,
-///   `expect-agent-said <text>` somewhere in its answers, `expect-agent-draft <text|empty>`.
+///   `expect-agent-said <text>` somewhere in its answers, `expect-agent-draft <text|empty>`,
+///   `expect-agent-running <yes|no>` (its agent), `expect-agent-about <owner/repo#n|all>`,
+///   `expect-agent-shown <yes|no>`. A new line in a draft is written `\\n`.
 extension Driver.Probe {
     func agentStep(_ word: String, _ rest: String) async -> Bool {
         let agent = model.agent
@@ -28,9 +31,17 @@ extension Driver.Probe {
         case "agent-all":
             agent.aboutAll = rest != "off"
         case "agent-stand-in":
-            agent.useStandIn()
+            agent.useStandIn(stopsShort: rest == "short")
         case "agent-send":
             agent.send(rest, topic: topic)
+        case "agent-stop":
+            await agent.stop(topic)
+        case "expect-agent-running":
+            check(thread.running == (rest == "yes"), "running \(thread.running), expected \(rest)")
+        case "expect-agent-shown":
+            check(agent.shown == (rest == "yes"), "shown \(agent.shown), expected \(rest)")
+        case "expect-agent-about":
+            check((topic ?? "all") == rest, "about \(topic ?? "all"), expected \(rest)")
         case "agent-say":
             agent.inject(.text(text: rest.replacingOccurrences(of: "\\n", with: "\n")), topic: topic)
         case "agent-think":
@@ -75,7 +86,7 @@ extension Driver.Probe {
             }
             check(found, "the agent said \(rest.debugDescription)")
         case "expect-agent-draft":
-            let draft = thread.draft.isEmpty ? "empty" : thread.draft
+            let draft = thread.draft.isEmpty ? "empty" : thread.draft.replacingOccurrences(of: "\n", with: "\\n")
             check(draft == rest, "draft \(draft.debugDescription), expected \(rest.debugDescription)")
         default:
             return fail("no step \(word)")

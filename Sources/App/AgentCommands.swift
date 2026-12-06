@@ -14,7 +14,7 @@ struct AgentCommands: Commands {
         CommandMenu("Ask") {
             Button("Ask the Agent…") { model.agent.focusComposer() }
                 .keyboardShortcut("l")
-            Button("Stop Answering") { model.agent.stop(model.agentTopic) }
+            Button("Stop Answering") { Task { await model.agent.stop(model.agentTopic) } }
                 .keyboardShortcut(".")
             Button("Switch between This Pull Request and All") { model.agent.aboutAll.toggle() }
                 .keyboardShortcut("0", modifiers: [.command, .option])

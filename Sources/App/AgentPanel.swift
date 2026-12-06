@@ -115,7 +115,7 @@ struct AgentPanel: View {
                 .background(Color(nsColor: .textBackgroundColor), in: .rect(cornerRadius: 8))
                 .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.primary.opacity(0.15)))
                 if thread.busy {
-                    Button("Stop", systemImage: "stop.circle.fill") { agent.stop(thread.topic) }
+                    Button("Stop", systemImage: "stop.circle.fill") { Task { await agent.stop(thread.topic) } }
                         .labelStyle(.iconOnly)
                         .help("Stop answering (⌘.)")
                 } else {

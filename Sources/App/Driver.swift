@@ -12,7 +12,7 @@ import SwiftUI
 /// - `hold <later|tomorrow|monday|dismiss>`: the selected pull request.
 /// - `undo`, `redo`: the window's.
 /// - `key <keys>`: typed into the window's focused view, a character at a time, or one named key (`return`,
-///   `escape`, `tab`), with `cmd-` before it for ⌘.
+///   `escape`, `tab`, `up`, `down`), with `cmd-`, `opt-`, `ctrl-` or `shift-` before it for its modifiers.
 /// - `expect-rows <n>`, `expect-selected <key|none>`, `expect-notes <n>`: checks, said as `ok` or `FAILED` on stderr.
 /// - `state`: what's shown, on stderr. `rows`: each table's row heights, on stderr.
 /// - `shot <png>`: the window as it is. `quit`: ends, as the last step does.
@@ -139,14 +139,26 @@ struct Driver: NSViewRepresentable {
         }
 
         private func type(_ keys: String, in window: NSWindow) {
-            let command = keys.hasPrefix("cmd-")
-            let key = command ? String(keys.dropFirst(4)) : keys
-            let named: [String: (String, UInt16)] = ["return": ("\r", 36), "escape": ("\u{1b}", 53), "tab": ("\t", 48)]
-            let strokes = named[key].map { [$0] } ?? key.map { (String($0), UInt16(0)) }
+            // Modifiers before the key, each with a dash: `cmd-`, `opt-`, `ctrl-`, `shift-`.
+            var key = Substring(keys)
+            var flags: NSEvent.ModifierFlags = []
+            let prefixes: [(String, NSEvent.ModifierFlags)] = [
+                ("cmd-", .command), ("opt-", .option), ("ctrl-", .control), ("shift-", .shift),
+            ]
+            while key.count > 1, let (prefix, flag) = prefixes.first(where: { key.hasPrefix($0.0) }) {
+                flags.insert(flag)
+                key = key.dropFirst(prefix.count)
+            }
+            let command = flags.contains(.command)
+            let named: [String: (String, UInt16)] = [
+                "return": ("\r", 36), "escape": ("\u{1b}", 53), "tab": ("\t", 48),
+                "up": ("\u{F700}", 126), "down": ("\u{F701}", 125),
+            ]
+            let strokes = named[String(key)].map { [$0] } ?? key.map { (String($0), UInt16(0)) }
             for (characters, code) in strokes {
                 for type in [NSEvent.EventType.keyDown, .keyUp] {
                     if let event = NSEvent.keyEvent(
-                        with: type, location: .zero, modifierFlags: command ? .command : [], timestamp: 0,
+                        with: type, location: .zero, modifierFlags: flags, timestamp: 0,
                         windowNumber: window.windowNumber, context: nil, characters: characters,
                         charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code)
                     {

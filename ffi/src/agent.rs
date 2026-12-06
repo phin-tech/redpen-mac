@@ -135,16 +135,15 @@ impl AgentSession {
         write(&self.stdin, &lines).map_err(|error| FfiError::Other(error.to_string()))
     }
 
-    /// Stops the agent answering, if it can be stopped without ending it.
-    pub fn stop(&self) {
+    /// Stops the agent answering, if it can be stopped without ending it, and says whether it could. Claude Code
+    /// can't, so the app ends it instead, and its conversation is resumed at the next message.
+    pub fn stop(&self) -> bool {
         let line = self
             .talk
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .stop();
-        if let Some(line) = line {
-            let _ = write(&self.stdin, &[line]);
-        }
+        line.is_some_and(|line| write(&self.stdin, &[line]).is_ok())
     }
 }
 

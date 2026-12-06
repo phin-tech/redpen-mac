@@ -19,7 +19,8 @@ enum ToolProgress: Equatable {
 /// they're called off the main thread.
 protocol AgentTalk: AnyObject, Sendable {
     func send(_ message: String) throws
-    func stop()
+    /// Whether it could stop answering without ending.
+    func stop() -> Bool
 }
 
 /// The engine's session, which ends the agent's process when it's let go.
@@ -27,7 +28,7 @@ final class LiveTalk: AgentTalk {
     let session: AgentSession
     init(_ session: AgentSession) { self.session = session }
     func send(_ message: String) throws { try session.send(message: message) }
-    func stop() { session.stop() }
+    func stop() -> Bool { session.stop() }
 }
 
 /// Hears the agent on the engine's thread and passes each event on, in order, to the main actor's loop reading the
@@ -62,6 +63,8 @@ final class AgentThread {
     @ObservationIgnored var feed: AgentFeed?
     @ObservationIgnored var listening: Task<Void, Never>?
     @ObservationIgnored var used = 0
+    /// Stopped short, it'll still say it's done with the answer it was giving, which is let pass.
+    @ObservationIgnored var hushed = false
 
     init(topic: String?) { self.topic = topic }
 
@@ -184,7 +187,7 @@ final class AgentModel {
         try talk.send(text)
     }
 
-    @concurrent private static func stop(_ talk: any AgentTalk) async {
+    @concurrent private static func stop(_ talk: any AgentTalk) async -> Bool {
         talk.stop()
     }
 
@@ -217,10 +220,10 @@ final class AgentModel {
         case .done:
             finished(thread)
         case .failed(let why):
-            thread.said.append(.failed(why))
+            // An answer stopped short ends as the agent says, which isn't news.
+            if !thread.hushed { thread.said.append(.failed(why)) }
             finished(thread)
         case .ended(let why):
-            // Stopped, it may end rather than only stop answering, which isn't news.
             if !thread.stopping {
                 thread.said.append(.failed(why.isEmpty ? "The agent ended." : "The agent ended: \(why)"))
             }
@@ -236,27 +239,42 @@ final class AgentModel {
             } else { $0 }
         }
         thread.busy = false
-        let stopped = thread.stopping
         thread.stopping = false
-        // After Stop, what was waiting goes back to the composer rather than off to the agent.
-        if stopped {
-            if !thread.waiting.isEmpty {
-                thread.draft = (thread.waiting + [thread.draft].filter { !$0.isEmpty }).joined(separator: "\n\n")
-                thread.waiting = []
-            }
+        if thread.hushed {
+            // The end of an answer stopped short: the conversation was freed when it was stopped.
+            thread.hushed = false
         } else if !thread.waiting.isEmpty {
             send(thread.waiting.removeFirst(), topic: thread.topic)
         }
     }
 
-    /// Stops the agent answering about `topic`.
-    func stop(_ topic: String?) {
-        guard let thread = threads[topic], thread.busy else { return }
+    /// Stops the agent answering about `topic`, as the GPUI panel does: one that can't stop short (Claude Code) is
+    /// ended, and its conversation resumed at the next message. Either way the conversation is free at once, and what
+    /// was waiting goes back to the composer rather than off to the agent.
+    func stop(_ topic: String?) async {
+        guard let thread = threads[topic], thread.busy, !thread.stopping else { return }
         thread.stopping = true
-        if let talk = thread.talk {
-            Task { await Self.stop(talk) }
+        thread.revision += 1
+        var stoppedShort = false
+        if let talk = thread.talk { stoppedShort = await Self.stop(talk) }
+        // It may have finished on its own meanwhile.
+        guard thread.stopping else { return }
+        if stoppedShort {
+            thread.hushed = true
         } else {
-            finished(thread)
+            end(thread)
+        }
+        thread.said.append(.failed("Stopped."))
+        thread.said = thread.said.map {
+            if case .tool(let id, let name, let label, .running) = $0 {
+                .tool(id: id, name: name, label: label, progress: .failed)
+            } else { $0 }
+        }
+        thread.busy = false
+        thread.stopping = false
+        if !thread.waiting.isEmpty {
+            thread.draft = (thread.waiting + [thread.draft].filter { !$0.isEmpty }).joined(separator: "\n\n")
+            thread.waiting = []
         }
     }
 
@@ -268,6 +286,7 @@ final class AgentModel {
         thread.talk = nil
         thread.busy = false
         thread.stopping = false
+        thread.hushed = false
     }
 
     /// Ends the least recently used idle agents until at most `count` others besides `thread` are running.
@@ -310,10 +329,10 @@ final class AgentModel {
     @ObservationIgnored var standInSent: [String] = []
 
     /// Puts a stand-in where the agent would start, which hears what it's sent and says nothing: the driver says it
-    /// with `inject`.
-    func useStandIn() {
+    /// with `inject`. `stopsShort` stops as a Pi does; otherwise Stop ends it, as Claude Code is.
+    func useStandIn(stopsShort: Bool) {
         starter = { [weak self] _, _ in
-            StandIn { message in Task { @MainActor in self?.standInHeard(message) } }
+            StandIn(stopsShort: stopsShort) { message in Task { @MainActor in self?.standInHeard(message) } }
         }
     }
 
@@ -329,10 +348,14 @@ final class AgentModel {
 
 /// The driver's agent, which only remembers what it was sent.
 private final class StandIn: AgentTalk {
+    private let stopsShort: Bool
     private let heard: @Sendable (String) -> Void
-    init(heard: @escaping @Sendable (String) -> Void) { self.heard = heard }
+    init(stopsShort: Bool, heard: @escaping @Sendable (String) -> Void) {
+        self.stopsShort = stopsShort
+        self.heard = heard
+    }
     func send(_ message: String) throws { heard(message) }
-    func stop() {}
+    func stop() -> Bool { stopsShort }
 }
 
 extension PullRow {

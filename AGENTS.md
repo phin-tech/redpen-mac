@@ -67,7 +67,13 @@ A slice is done when every line here holds, and its report names any that doesn'
 - A hidden run's app is never active, so it has no key window: SwiftUI's own key handling (`onKeyPress`,
   `onDeleteCommand`, `@FocusedValue` in menus) does nothing in a drive. Menu shortcuts and AppKit views' `keyDown` do
   work. Check SwiftUI key handling in the foreground run Sam allows, listed in `KEYS.md`.
-- Menus don't follow the model's changes: read state in a `Commands` through `@FocusedValue`, published by the window
-  with `.focusedSceneValue`.
+- `REDPEN_FOREGROUND=1 scripts/drive …` runs in front, with Sam's OK: the script asks LaunchServices to bring the app
+  forward (an app can't activate itself), and keys go through `NSApp.sendEvent`, as a keystroke does. `app-state`
+  says whether it worked.
+- SwiftUI brings the menu bar's items up to date only when a menu opens, so an item's closure keeps what it was drawn
+  with: a key can act on the row selected before. Commands look up their target as they run. `menu-dump` opens a
+  menu's contents as clicking it would.
+- `scripts/live` is the only way a run reaches a Forge: an empty data folder given bender's Account on git.phin.tech,
+  and Forge calls opened by `live-check` once it has seen no other Account.
 - Hidden captures show no vibrancy: the sidebar draws black. That's the capture, not the app.
 - A generated Swift name can clash with one of ours: the generated `Core` methods are called through `engine.core`.

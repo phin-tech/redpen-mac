@@ -99,6 +99,8 @@ final class AppModel {
     let agent: AgentModel
     /// The filter, the Saved Searches and the sheets asking for a time (`Lists.swift`).
     let lists = ListsModel()
+    /// How the diff is shown, and the moves the menus ask of it (`DiffCommands.swift`).
+    let diff = DiffState()
 
     init() {
         var failure: String?
@@ -251,7 +253,7 @@ struct Engine: Sendable {
 
     @concurrent func changes(_ folder: String) async throws -> (LocalChanges, [DiffFile]) {
         let local = try core.localChanges(folder: folder)
-        return (local, parsePatch(patch: local.patch))
+        return (local, parseDiff(local.patch))
     }
 
     @concurrent func notes(_ subject: Subject) async throws -> [DiffNote] {

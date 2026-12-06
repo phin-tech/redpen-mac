@@ -46,7 +46,7 @@ fn failed(error: &anyhow::Error) -> FfiError {
 }
 
 /// A step of a fetch, in words. The GPUI app says these through its translations; these are its English.
-fn step_said(host: &str, step: Step) -> String {
+pub(crate) fn step_said(host: &str, step: Step) -> String {
     let what = |search: Search| match search {
         Search::AskedOfYou => "pull requests asked of you",
         Search::Reviewed => "pull requests you've reviewed",

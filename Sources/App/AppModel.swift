@@ -105,6 +105,8 @@ final class AppModel {
     let palette = PaletteModel()
     /// How the diff is shown, and the moves the menus ask of it (`DiffCommands.swift`).
     let diff = DiffState()
+    /// Marks, stacks, following and refreshing one (`Triage.swift`).
+    let triage = TriageState()
 
     init() {
         var failure: String?

@@ -82,6 +82,35 @@ pub struct PullRow {
     pub picked: bool,
     /// Open, or for a picked one, closed or merged (`picks.rs`).
     pub state: crate::PullState,
+    /// Your marks on it, in the order they went on.
+    pub marks: Vec<PullMark>,
+    /// The stack it's in, if it's in one.
+    pub stack: Option<PullStack>,
+}
+
+/// A mark of yours on a pull request: the word as it's kept (and as `mark:` filters by it), and as it's shown.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct PullMark {
+    pub word: String,
+    pub said: String,
+}
+
+/// Pull requests stacked on one another, as one of them sees it.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct PullStack {
+    /// As the GPUI app says it: `2 of 3 in a stack, on #20`.
+    pub said: String,
+    /// From the bottom, nearest the default branch, up.
+    pub numbers: Vec<u64>,
+    /// The key each number's pull request would have under the same Account, to go to it.
+    pub keys: Vec<String>,
+    /// Where this one is, from 1 at the bottom.
+    pub position: u32,
+    /// Those already merged, which GitHub's stacks still list.
+    pub merged: Vec<u64>,
+    /// GitHub's own stack, made with `gh stack`, when it keeps one: its number and its page.
+    pub github_number: Option<u64>,
+    pub github_url: Option<String>,
 }
 
 /// Why a row is listed. The GPUI app says this in `view.rs`; porting it for good means moving it to the core.
@@ -132,6 +161,27 @@ pub(crate) fn row(item: &Item, findings: u32) -> PullRow {
         picked: pull.picked,
         state: crate::PullState::Open,
         changed: !item.changes.is_empty(),
+        marks: item
+            .marks
+            .iter()
+            .map(|mark| PullMark {
+                word: mark.clone(),
+                said: redpen_core::mark_said(mark),
+            })
+            .collect(),
+        stack: item.stack.as_ref().map(|stack| PullStack {
+            said: stack.describe(),
+            numbers: stack.numbers.clone(),
+            keys: stack
+                .numbers
+                .iter()
+                .map(|number| format!("{}:{}#{number}", pull.account, pull.repo))
+                .collect(),
+            position: u32::try_from(stack.position).unwrap_or(u32::MAX),
+            merged: stack.merged.clone(),
+            github_number: stack.github.as_ref().map(|(number, _)| *number),
+            github_url: stack.github.as_ref().map(|(_, url)| url.clone()),
+        }),
         labels: pull
             .labels
             .iter()

@@ -9,7 +9,8 @@ import SwiftUI
 /// context it's given, never in anything kept from when the menu was drawn.
 @MainActor
 enum AppCommands {
-    static let all: [AppCommand] = app + file + edit + viewTop + view + pullRequest + go + ask + changes
+    static let all: [AppCommand] = app + file + edit + viewTop + view + pullRequest + pullRequestTriage + go + ask
+        + changes
 
     static func command(_ id: String) -> AppCommand? { byID[id] }
     private static let byID = Dictionary(all.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
@@ -60,6 +61,7 @@ enum AppCommands {
                    key: CommandKey("r", [.command, .option]), keywords: ["reload"]) { context in
             Task { await context.model.reload() }
         },
+    ] + refreshAccounts + [
         AppCommand(id: "app.palette", name: "Command Palette…", place: MenuPlace(spot: .viewTop, section: 1),
                    key: CommandKey("k"), keywords: ["commands", "search", "run", "jump"]) { context in
             context.model.palette.open()
@@ -270,7 +272,7 @@ enum AppCommands {
                    key: CommandKey(key: .upArrow, [.command, .option]), keywords: ["up", "row"]) {
             $0.model.selectAdjacent(-1)
         },
-    ] + (1...9).map { slot in
+    ] + goStack + (1...9).map { slot in
         // A slot per ⌘1 to ⌘9, named for the Saved Search in it when it runs, as Red Pen's own `ask.own-1` are.
         let search = { (context: CommandContext) in
             context.model.lists.searches.count >= slot ? context.model.lists.searches[slot - 1] : nil
@@ -336,6 +338,7 @@ enum AppCommands {
     /// The pictures of the submenus, in a row's menu.
     static let submenuSymbols = [
         "On the Forge": "arrow.up.forward.square", "Snooze": "moon.zzz", "Exclude the Repository": "eye.slash",
+        "Mark": "tag", "Stack": "square.stack.3d.up",
     ]
 
     // MARK: Changes

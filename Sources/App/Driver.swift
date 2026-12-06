@@ -28,6 +28,13 @@ import SwiftUI
 /// - The Agent panel's, in `DriverAgent.swift`: `agent-show`, `agent-all <on|off>`, `agent-stand-in`, `agent-send`,
 ///   events as the agent would say them (`agent-say`, `agent-think`, `agent-tool`, `agent-tool-end`, `agent-done`,
 ///   `agent-fail`, `agent-end`), `agent-wait`, `agent-state`, and `expect-agent…` checks.
+/// - Reviewing: `pull-patch <file>` (the selected pull request's patch, in place of its Forge), `show
+///   <description|changes>`, `note-in <ink> <words>`, `select-note <n>`, `act <resolve|promote|delete|ink>` on it,
+///   `viewed <path|first>`, `review`, `cancel-review`, `post-review <summary>` (refused: a drive never posts),
+///   `sheet-shot <png>`, `dismiss-alert`; checks `expect-files <n>`, `expect-viewed <n>`, `expect-note <n>
+///   <ink|resolved|open|promoted|unpromoted…>`, `expect-draft <on lines> <in summary>`, `expect-sheet <shown|none>`,
+///   `expect-said <words>` (the sheet's or the alert's). The Changes menu follows the key window, which a hidden run hasn't, so these act on the
+///   model as its items do.
 ///
 /// A slice of the app that needs a step adds a `case` to `run(_:_:)`; the rest of the file stays as it is.
 struct Driver: NSViewRepresentable {
@@ -107,6 +114,10 @@ struct Driver: NSViewRepresentable {
             case "expect-notes":
                 let notes = model.changes?.notes.count ?? 0
                 check(notes == Int(rest), "\(notes) notes, expected \(rest)")
+            case "pull-patch", "show", "note-in", "select-note", "act", "viewed", "review", "cancel-review",
+                 "post-review", "sheet-shot", "expect-files", "expect-viewed", "expect-note", "expect-draft",
+                 "expect-sheet", "expect-said", "dismiss-alert":
+                return await review(word, rest, in: window)
             case "hold":
                 guard let pull = model.pull else { return fail("nothing selected to hold") }
                 let snooze: Snooze? = switch rest {
@@ -221,11 +232,6 @@ struct Driver: NSViewRepresentable {
             case "adding-account":
                 model.preferences.addingAccount = true
                 try? await Task.sleep(for: .seconds(0.8))
-            case "sheet-shot":
-                guard let sheet = settingsWindow?.attachedSheet else { return fail("no sheet on Settings") }
-                sheet.display()
-                try? await Task.sleep(for: .seconds(0.3))
-                save(sheet, to: rest)
             case let word where word.hasPrefix("agent-") || word.hasPrefix("expect-agent"):
                 return await agentStep(word, rest)
             case "quit":
@@ -239,6 +245,103 @@ struct Driver: NSViewRepresentable {
         /// The Settings window, once it's open.
         private var settingsWindow: NSWindow? {
             NSApp.windows.first { $0.identifier?.rawValue.contains("Settings") == true && $0 != window }
+        }
+
+        /// The reviewing slice's steps.
+        private func review(_ word: String, _ rest: String, in window: NSWindow) async -> Bool {
+            let words = rest.split(separator: " ").map(String.init)
+            switch word {
+            case "pull-patch":
+                model.reviewing.patchFile = rest
+            case "show":
+                guard let showing = PullShowing(rawValue: rest) else { return fail("show wants description or changes") }
+                model.reviewing.showing = showing
+                if showing == .changes {
+                    for _ in 0..<200 where !model.showsPullChanges && model.error == nil {
+                        try? await Task.sleep(for: .milliseconds(50))
+                    }
+                    if !model.showsPullChanges { return fail("changes not shown: \(model.error ?? "no reason")") }
+                }
+                try? await Task.sleep(for: .seconds(0.3))
+            case "note-in":
+                guard let ink = NoteInk.allCases.first(where: { "\($0)" == words.first }),
+                      let file = model.changes?.files.first(where: { !(model.changes?.viewed.contains($0.path) ?? true) }),
+                      let line = file.lines.first(where: { $0.kind == .added })
+                else { return fail("note-in wants an ink and an unviewed file with an added line") }
+                await model.addNote(path: file.path, line: line, ink: ink, body: words.dropFirst().joined(separator: " "))
+            case "select-note":
+                guard let at = Int(rest), let notes = model.changes?.notes, notes.indices.contains(at - 1)
+                else { return fail("no note \(rest)") }
+                model.reviewing.selectedNote = notes[at - 1].id
+            case "act":
+                guard let note = model.selectedNote else { return fail("no note selected") }
+                let action: NoteAction? = switch rest {
+                case "resolve": .resolve
+                case "promote": .promote
+                case "delete": .delete
+                default: NoteInk.allCases.first { "\($0)" == rest }.map(NoteAction.ink)
+                }
+                guard let action else { return fail("no action \(rest)") }
+                await model.perform(action, on: note)
+            case "viewed":
+                guard let path = rest == "first" ? model.changes?.files.first?.path : rest
+                else { return fail("no file to mark viewed") }
+                await model.toggleViewed(path)
+            case "review":
+                model.openReview()
+                try? await Task.sleep(for: .seconds(1))
+            case "cancel-review":
+                model.reviewing.composingReview = false
+                try? await Task.sleep(for: .seconds(1))
+            case "post-review":
+                await model.postReview(summary: rest, verdict: .comment)
+            case "sheet-shot":
+                // The window's own sheet, or Settings' (Add Account).
+                guard let sheet = window.attachedSheet ?? settingsWindow?.attachedSheet else {
+                    return fail("no sheet to shoot")
+                }
+                sheet.contentView?.layoutSubtreeIfNeeded()
+                sheet.display()
+                try? await Task.sleep(for: .seconds(0.5))
+                save(sheet, to: rest)
+            case "dismiss-alert":
+                model.reviewing.problem = nil
+                try? await Task.sleep(for: .seconds(0.5))
+            case "expect-files":
+                let files = model.changes?.files.count ?? 0
+                check(files == Int(rest), "\(files) files, expected \(rest)")
+            case "expect-viewed":
+                let viewed = model.changes?.viewed.count ?? 0
+                check(viewed == Int(rest), "\(viewed) viewed, expected \(rest)")
+            case "expect-note":
+                guard let at = words.first.flatMap(Int.init), let notes = model.changes?.notes,
+                      notes.indices.contains(at - 1)
+                else { return fail("no note \(words.first ?? "")") }
+                let note = notes[at - 1]
+                let has = ["\(note.kind)", note.resolved ? "resolved" : "open",
+                           note.promoted ? "promoted" : "unpromoted"]
+                let wanted = words.dropFirst()
+                check(wanted.allSatisfy(has.contains), "note \(at) is \(has.joined(separator: " ")), expected "
+                    + wanted.joined(separator: " "))
+            case "expect-draft":
+                guard words.count == 2 else { return fail("expect-draft wants two counts") }
+                switch await model.draft(summary: "Driven.", verdict: .comment) {
+                case .success(let draft):
+                    let got = "\(draft.comments.count) \(draft.folded)"
+                    check(got == rest, "draft \(got), expected \(rest)")
+                case .failure(let error): check(false, "no draft: \(error)")
+                case nil: check(false, "no changes to draft a review of")
+                }
+            case "expect-sheet":
+                let shown = window.attachedSheet != nil ? "shown" : "none"
+                check(shown == rest, "sheet \(shown), expected \(rest)")
+            case "expect-said":
+                let said = model.reviewing.problem ?? model.reviewing.said ?? "nothing"
+                check(said.contains(rest), "said \(said), expected \(rest)")
+            default:
+                return fail("no step \(word)")
+            }
+            return true
         }
 
         /// Types `keys`: characters one at a time, or one named key, after any of `ctrl-`, `opt-`, `shift-`, `cmd-`. A key

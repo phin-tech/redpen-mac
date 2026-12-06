@@ -25,6 +25,7 @@ struct RedPenApp: App {
             PullCommands(model: model)
             GoCommands(model: model)
             AgentCommands(model: model)
+            ReviewCommands()
             CommandGroup(after: .toolbar) {
                 // Not disabled while refreshing: Commands don't follow the model, and a second refresh is ignored.
                 Button("Refresh") { Task { await model.refresh() } }

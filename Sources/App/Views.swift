@@ -5,7 +5,7 @@ struct RootView: View {
     @Environment(\.undoManager) private var undoManager
 
     var body: some View {
-        NavigationSplitView {
+        NavigationSplitView(columnVisibility: $model.reviewing.columns) {
             Sidebar(model: model)
                 .navigationSplitViewColumnWidth(min: 180, ideal: 210, max: 300)
         } content: {
@@ -27,7 +27,7 @@ struct RootView: View {
             } else {
                 Group {
                     if let pull = model.pull {
-                        PullDetail(model: model, pull: pull)
+                        PullView(model: model, pull: pull)
                     } else {
                         ContentUnavailableView(
                             "No Pull Request Selected", systemImage: "arrow.triangle.pull",
@@ -41,6 +41,7 @@ struct RootView: View {
         }
         .focusedSceneValue(\.selectedPull, model.pull)
         .toolbar { FetchStatus(model: model) }
+        .reviewFocus(model)
         .task { await model.reload() }
         .onAppear { model.undoManager = undoManager }
         .onChange(of: undoManager) { _, manager in model.undoManager = manager }
@@ -394,25 +395,9 @@ struct FileList: View {
     @Bindable var model: AppModel
 
     var body: some View {
-        List(selection: $model.jumpToFile) {
-            ForEach(model.changes?.files ?? [], id: \.path) { file in
-                HStack {
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(URL(filePath: file.path).lastPathComponent).lineLimit(1)
-                        Text((file.path as NSString).deletingLastPathComponent)
-                            .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
-                    }
-                    Spacer()
-                    Text("+\(file.added)").foregroundStyle(.green).monospacedDigit()
-                    Text("−\(file.removed)").foregroundStyle(.red).monospacedDigit()
-                }
-                .font(.callout)
-                .tag(file.path)
-            }
-        }
-        .listStyle(.inset)
-        .navigationTitle(model.changes?.local.name ?? "Local Changes")
-        .navigationSubtitle(model.changes.map { "against \($0.local.base)" } ?? "")
+        FileTree(model: model)
+            .navigationTitle(model.changes?.subject.name ?? "Local Changes")
+            .navigationSubtitle(model.changes.map { "against \($0.subject.base)" } ?? "")
     }
 }
 
@@ -421,19 +406,12 @@ struct ChangesDetail: View {
 
     var body: some View {
         Group {
-            if let changes = model.changes, case .local(changes.folder) = model.destination {
+            if let changes = model.changes, let folder = changes.folder, model.destination == .local(folder) {
                 if changes.files.isEmpty {
                     ContentUnavailableView("No Changes", systemImage: "checkmark",
-                                           description: Text("This branch matches \(changes.local.base)."))
+                                           description: Text("This branch matches \(changes.subject.base)."))
                 } else {
-                    DiffView(changes: changes, jumpToFile: $model.jumpToFile, jumpToLine: $model.jumpToLine) {
-                        path, line, body in
-                        Task { await model.addNote(path: path, line: line, body: body) }
-                    }
-                    .inspector(isPresented: $model.showsTour) {
-                        TourPanel(tour: changes.tour) { model.go(to: $0) }
-                            .inspectorColumnWidth(min: 300, ideal: 380, max: 560)
-                    }
+                    ChangesPane(model: model, changes: changes)
                 }
             } else if model.loading {
                 ProgressView()

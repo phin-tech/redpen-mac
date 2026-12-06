@@ -7,7 +7,13 @@ struct DiffView: NSViewRepresentable {
     let changes: Changes
     @Binding var jumpToFile: String?
     @Binding var jumpToLine: LinePlace?
-    let addNote: (_ path: String, _ line: DiffLine, _ body: String) -> Void
+    /// Counts the Changes menu's Add Note, which opens the box under the selected line.
+    var composeRequests = 0
+    let addNote: (_ path: String, _ line: DiffLine, _ ink: NoteInk, _ body: String) -> Void
+    /// Says what's selected: a note, and the file it's in.
+    var selected: (_ note: Int64?, _ file: String?) -> Void = { _, _ in }
+    var act: (_ action: NoteAction, _ note: DiffNote) -> Void = { _, _ in }
+    var toggleViewed: (_ path: String) -> Void = { _ in }
 
     func makeCoordinator() -> DiffController { DiffController() }
 
@@ -16,7 +22,14 @@ struct DiffView: NSViewRepresentable {
     func updateNSView(_ view: NSScrollView, context: Context) {
         let controller = context.coordinator
         controller.addNote = addNote
+        controller.selected = selected
+        controller.act = act
+        controller.toggleViewed = toggleViewed
         controller.show(changes)
+        if composeRequests != controller.composeRequests {
+            controller.composeRequests = composeRequests
+            controller.compose(at: controller.selectedLineRow)
+        }
         if let path = jumpToFile {
             controller.jump(to: path)
             // Choosing the same file again should go there again.
@@ -30,10 +43,27 @@ struct DiffView: NSViewRepresentable {
 }
 
 enum DiffRow {
-    case file(DiffFile)
+    /// A file's heading; a Viewed file is folded to it.
+    case file(DiffFile, viewed: Bool)
     case line(path: String, DiffLine)
     case note(DiffNote)
+    case comment(ForgeComment)
     case composer(path: String, DiffLine)
+
+    var path: String? {
+        switch self {
+        case .file(let file, _): file.path
+        case .line(let path, _), .composer(let path, _): path
+        case .note(let note): note.path
+        case .comment(let comment): comment.path
+        }
+    }
+}
+
+/// What can be done to a note from the diff's menu and keys, and the Changes menu.
+enum NoteAction {
+    case resolve, promote, delete
+    case ink(NoteInk)
 }
 
 @MainActor enum Metrics {
@@ -43,17 +73,21 @@ enum DiffRow {
     static let file: CGFloat = 34
     static let gutter: CGFloat = 96
     static let noteWidth: CGFloat = 620
-    static let composer: CGFloat = 112
+    static let composer: CGFloat = 146
 }
 
-@MainActor final class DiffController: NSObject, NSTableViewDataSource, NSTableViewDelegate {
+@MainActor final class DiffController: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMenuDelegate {
     let scrollView = NSScrollView()
     private let table = DiffTable()
     private let column = NSTableColumn(identifier: .init("diff"))
     private var rows: [DiffRow] = []
-    private var shown: (folder: String, version: Int)?
+    private var shown: (key: String, version: Int)?
     private var contentWidth: CGFloat = 0
-    var addNote: (String, DiffLine, String) -> Void = { _, _, _ in }
+    var composeRequests = 0
+    var addNote: (String, DiffLine, NoteInk, String) -> Void = { _, _, _, _ in }
+    var selected: (Int64?, String?) -> Void = { _, _ in }
+    var act: (NoteAction, DiffNote) -> Void = { _, _ in }
+    var toggleViewed: (String) -> Void = { _ in }
 
     override init() {
         super.init()
@@ -73,34 +107,63 @@ enum DiffRow {
             guard let self else { return }
             compose(at: table.selectedRow)
         }
+        table.deleteSelection = { [weak self] in
+            guard let self, let note = note(at: table.selectedRow) else { return }
+            act(.delete, note)
+        }
         table.copyLines = { [weak self] in self?.copySelection() }
         let menu = NSMenu()
-        menu.addItem(withTitle: "Add Note", action: #selector(noteClicked), keyEquivalent: "").target = self
-        menu.addItem(withTitle: "Copy Lines", action: #selector(copyClicked), keyEquivalent: "").target = self
+        menu.delegate = self
         table.menu = menu
         scrollView.documentView = table
         scrollView.hasVerticalScroller = true
         scrollView.hasHorizontalScroller = true
         scrollView.autohidesScrollers = true
+        // Notes wrap to the width there is, so their rows are measured again when it changes.
+        scrollView.contentView.postsFrameChangedNotifications = true
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(resized), name: NSView.frameDidChangeNotification, object: scrollView.contentView)
+    }
+
+    @objc private func resized() {
+        let cards = IndexSet(rows.indices.filter {
+            switch rows[$0] {
+            case .note, .comment: true
+            default: false
+            }
+        })
+        if !cards.isEmpty { table.noteHeightOfRows(withIndexesChanged: cards) }
     }
 
     func show(_ changes: Changes) {
-        if let shown, shown == (changes.folder, changes.version) { return }
+        let key = changes.subject.key
+        if let shown, shown == (key, changes.version) { return }
         let started = ContinuousClock.now
-        let samePlace = shown?.folder == changes.folder
+        let samePlace = shown?.key == key
         let origin = scrollView.contentView.bounds.origin
-        shown = (changes.folder, changes.version)
+        let selectedNote = note(at: table.selectedRow)?.id
+        shown = (key, changes.version)
         rows = []
         var longest = 0
         var unplaced = Dictionary(grouping: changes.notes, by: \.path)
+        var comments = Dictionary(grouping: changes.comments, by: \.path)
         for file in changes.files {
-            rows.append(.file(file))
+            let viewed = changes.viewed.contains(file.path)
+            rows.append(.file(file, viewed: viewed))
+            // A Viewed file is folded to its heading, as read; its notes wait until it's unfolded.
+            if viewed { continue }
             for line in file.lines {
                 rows.append(.line(path: file.path, line))
                 longest = max(longest, line.text.utf16.count)
-                let here = unplaced[file.path]?.filter { note in
-                    (note.oldSide ? line.old : line.new) == note.line
-                } ?? []
+                let isHere = { (onOld: Bool, number: UInt32) in
+                    (onOld ? line.old : line.new) == number && (onOld ? line.new == nil || line.kind == .context : true)
+                }
+                let said = comments[file.path]?.filter { isHere($0.oldSide, $0.line) } ?? []
+                if !said.isEmpty {
+                    rows.append(contentsOf: said.map(DiffRow.comment))
+                    comments[file.path]?.removeAll { comment in said.contains(comment) }
+                }
+                let here = unplaced[file.path]?.filter { isHere($0.oldSide, $0.line) } ?? []
                 if !here.isEmpty {
                     rows.append(contentsOf: here.map(DiffRow.note))
                     unplaced[file.path]?.removeAll { note in here.contains { $0.id == note.id } }
@@ -112,6 +175,12 @@ enum DiffRow {
         table.reloadData()
         if samePlace {
             scrollView.contentView.scroll(to: origin)
+            // The note acted on stays selected, so the next action from the keys or the menu is on it too.
+            if let selectedNote, let row = rows.firstIndex(where: {
+                if case .note(let note) = $0 { note.id == selectedNote } else { false }
+            }) {
+                table.selectRowIndexes([row], byExtendingSelection: false)
+            }
         } else {
             table.scrollRowToVisible(0)
         }
@@ -122,7 +191,7 @@ enum DiffRow {
     }
 
     func jump(to path: String) {
-        guard let row = rows.firstIndex(where: { if case .file(let file) = $0 { file.path == path } else { false } })
+        guard let row = rows.firstIndex(where: { if case .file(let file, _) = $0 { file.path == path } else { false } })
         else { return }
         let top = table.rect(ofRow: row).minY - scrollView.contentInsets.top
         scrollView.contentView.scroll(to: NSPoint(x: 0, y: top))
@@ -144,6 +213,16 @@ enum DiffRow {
         }
         scrollView.reflectScrolledClipView(scrollView.contentView)
         table.window?.makeFirstResponder(table)
+    }
+
+    /// The row of the line selected, for Add Note from the menu.
+    var selectedLineRow: Int {
+        table.selectedRowIndexes.first { if case .line = rows[$0] { true } else { false } } ?? -1
+    }
+
+    func note(at row: Int) -> DiffNote? {
+        guard rows.indices.contains(row), case .note(let note) = rows[row] else { return nil }
+        return note
     }
 
     /// Opens the box for a note under the line at `row`.
@@ -169,6 +248,73 @@ enum DiffRow {
 
     @objc private func noteClicked() { compose(at: table.clickedRow) }
 
+    // The row's menu is made as it opens, for what was clicked: a line, a note or a file's heading.
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
+        let row = table.clickedRow
+        guard rows.indices.contains(row) else { return }
+        let add = { (title: String, action: Selector, on: Bool) in
+            let item = menu.addItem(withTitle: title, action: action, keyEquivalent: "")
+            item.target = self
+            item.state = on ? .on : .off
+            return item
+        }
+        switch rows[row] {
+        case .line(_, let line) where line.kind != .hunk:
+            _ = add("Add Note", #selector(noteClicked), false)
+            _ = add("Copy Lines", #selector(copyClicked), false)
+        case .note(let note):
+            _ = add(note.resolved ? "Reopen" : "Resolve", #selector(resolveClicked), false)
+            if note.kind != .house && !note.posted {
+                _ = add(note.promoted ? "Leave Out of Review" : "Add to Review", #selector(promoteClicked), false)
+            }
+            let inks = NSMenu()
+            for ink in NoteInk.allCases {
+                let item = inks.addItem(withTitle: ink.title, action: #selector(inkClicked(_:)), keyEquivalent: "")
+                item.target = self
+                item.representedObject = ink.title
+                item.state = note.kind == ink ? .on : .off
+            }
+            menu.addItem(withTitle: "Ink", action: nil, keyEquivalent: "").submenu = inks
+            menu.addItem(.separator())
+            _ = add("Delete Note", #selector(deleteClicked), false)
+        case .file(let file, let viewed):
+            _ = add("Viewed", #selector(viewedClicked), viewed)
+            _ = add("Copy Path", #selector(copyPathClicked), false).representedObject = file.path
+        default:
+            break
+        }
+    }
+
+    private var clickedNote: DiffNote? { note(at: table.clickedRow) }
+    @objc private func resolveClicked() { if let note = clickedNote { act(.resolve, note) } }
+    @objc private func promoteClicked() { if let note = clickedNote { act(.promote, note) } }
+    @objc private func deleteClicked() { if let note = clickedNote { act(.delete, note) } }
+
+    @objc private func inkClicked(_ item: NSMenuItem) {
+        guard let note = clickedNote, let ink = NoteInk.allCases.first(where: { $0.title == item.representedObject as? String })
+        else { return }
+        act(.ink(ink), note)
+    }
+
+    @objc private func viewedClicked() {
+        if let path = rows[safe: table.clickedRow]?.path { toggleViewed(path) }
+    }
+
+    @objc private func copyPathClicked(_ item: NSMenuItem) {
+        guard let path = item.representedObject as? String else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(path, forType: .string)
+    }
+
+    func tableViewSelectionDidChange(_ notification: Notification) {
+        let row = table.selectedRow
+        let note = note(at: row)?.id
+        let file = rows[safe: row]?.path
+        // Told after this pass, since it changes state SwiftUI is drawing from.
+        DispatchQueue.main.async { [weak self] in self?.selected(note, file) }
+    }
+
     @objc private func copyClicked() {
         if !table.selectedRowIndexes.contains(table.clickedRow), table.clickedRow >= 0 {
             table.selectRowIndexes([table.clickedRow], byExtendingSelection: false)
@@ -187,23 +333,33 @@ enum DiffRow {
 
     func numberOfRows(in tableView: NSTableView) -> Int { rows.count }
 
+    /// A note's card is as wide as there's room for beside the gutter, up to a comfortable line length.
+    private var noteWidth: CGFloat {
+        NoteCell.width(in: scrollView.contentSize.width)
+    }
+
     func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat {
         switch rows[row] {
         case .file: Metrics.file
         case .line: Metrics.line
-        case .note(let note): NoteCell.height(of: note)
+        case .note(let note): NoteCell.height(of: note, width: noteWidth)
+        case .comment(let comment): NoteCell.height(of: comment, width: noteWidth)
         case .composer: Metrics.composer
         }
     }
 
     func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool {
-        if case .line = rows[row] { true } else { false }
+        switch rows[row] {
+        case .line, .note, .file: true
+        default: false
+        }
     }
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         switch rows[row] {
-        case .file(let file):
+        case .file(let file, let viewed):
             let cell = reuse(FileCell.self, "file")
+            cell.viewed = viewed
             cell.file = file
             return cell
         case .line(_, let line):
@@ -212,11 +368,13 @@ enum DiffRow {
             return cell
         case .note(let note):
             return Visible(NoteCell(note: note)) { [weak self] in self?.scrollView.contentSize.width ?? 0 }
+        case .comment(let comment):
+            return Visible(NoteCell(comment: comment)) { [weak self] in self?.scrollView.contentSize.width ?? 0 }
         case .composer(let path, let line):
             let composer = NSHostingView(rootView: Composer(
-                save: { [weak self] body in
+                save: { [weak self] ink, body in
                     self?.closeComposer()
-                    self?.addNote(path, line, body)
+                    self?.addNote(path, line, ink, body)
                 },
                 cancel: { [weak self] in self?.closeComposer() }))
             return Visible(composer) { [weak self] in self?.scrollView.contentSize.width ?? 0 }
@@ -256,13 +414,22 @@ final class Visible: NSView {
     }
 }
 
+extension Array {
+    subscript(safe index: Int) -> Element? { indices.contains(index) ? self[index] : nil }
+}
+
 final class DiffTable: NSTableView {
     var noteOnSelection: () -> Void = {}
+    var deleteSelection: () -> Void = {}
     var copyLines: () -> Void = {}
 
     override func keyDown(with event: NSEvent) {
-        if event.charactersIgnoringModifiers == "n" || event.keyCode == 36 {
+        let plain = event.modifierFlags.intersection([.command, .option, .control]).isEmpty
+        if plain && (event.charactersIgnoringModifiers == "n" || event.keyCode == 36) {
             noteOnSelection()
+        } else if plain && (event.keyCode == 51 || event.keyCode == 117) {
+            // Delete and Forward Delete take the selected note away, as in a list; Undo brings it back.
+            deleteSelection()
         } else {
             super.keyDown(with: event)
         }
@@ -327,7 +494,13 @@ extension SpanKind {
 }
 
 final class FileCell: NSView {
-    var file: DiffFile? { didSet { needsDisplay = true; setAccessibilityLabel(file?.path) } }
+    var viewed = false
+    var file: DiffFile? {
+        didSet {
+            needsDisplay = true
+            setAccessibilityLabel(file.map { viewed ? "\($0.path), viewed" : $0.path })
+        }
+    }
     override var isFlipped: Bool { true }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -348,68 +521,144 @@ final class FileCell: NSView {
             .font: Metrics.font, .foregroundColor: NSColor.systemRed,
         ]))
         counts.draw(at: NSPoint(x: 26 + path.size().width, y: 9))
+        if viewed {
+            let mark = NSAttributedString(string: "✓ Viewed", attributes: [
+                .font: NSFont.systemFont(ofSize: 11, weight: .medium), .foregroundColor: NSColor.secondaryLabelColor,
+            ])
+            mark.draw(at: NSPoint(x: 40 + path.size().width + counts.size().width, y: 10))
+        }
     }
 }
 
-/// A note under its line, as tall as its words.
+/// A note or a review comment under its line, as tall as its words, drawn in its ink: a bar down its left edge and
+/// its heading in the ink's colour, faded once resolved.
 final class NoteCell: NSView {
     private static let padding: CGFloat = 10
 
-    private static func words(of note: DiffNote) -> NSAttributedString {
-        let words = NSMutableAttributedString(string: "\(note.ink) · \(note.by)\n", attributes: [
-            .font: NSFont.systemFont(ofSize: 11, weight: .semibold), .foregroundColor: NSColor.secondaryLabelColor,
+    /// The heading, the words, and the colour; tags such as In Review follow the heading.
+    struct Look {
+        var heading: String
+        var tags: [String]
+        var body: String
+        var color: NSColor
+        var faded: Bool
+    }
+
+    private static func words(of look: Look) -> NSAttributedString {
+        let words = NSMutableAttributedString(string: look.heading, attributes: [
+            .font: NSFont.systemFont(ofSize: 11, weight: .bold), .foregroundColor: look.color,
         ])
-        words.append(NSAttributedString(string: note.body, attributes: [
+        for tag in look.tags {
+            words.append(NSAttributedString(string: "  ·  \(tag)", attributes: [
+                .font: NSFont.systemFont(ofSize: 11, weight: .medium), .foregroundColor: NSColor.secondaryLabelColor,
+            ]))
+        }
+        words.append(NSAttributedString(string: "\n" + look.body, attributes: [
             .font: NSFont.systemFont(ofSize: 13), .foregroundColor: NSColor.labelColor,
         ]))
         return words
     }
 
-    static func height(of note: DiffNote) -> CGFloat {
-        let bounds = words(of: note).boundingRect(
-            with: NSSize(width: Metrics.noteWidth - 2 * padding, height: .greatestFiniteMagnitude),
+    static func width(in visible: CGFloat) -> CGFloat {
+        visible > 0 ? max(240, min(Metrics.noteWidth, visible - Metrics.gutter - 16)) : Metrics.noteWidth
+    }
+
+    private static func height(of look: Look, width: CGFloat) -> CGFloat {
+        let bounds = words(of: look).boundingRect(
+            with: NSSize(width: width - 2 * padding - 6, height: .greatestFiniteMagnitude),
             options: [.usesLineFragmentOrigin, .usesFontLeading])
         return ceil(bounds.height) + 2 * padding + 10
     }
 
-    private let note: DiffNote
+    static func look(of note: DiffNote) -> Look {
+        var tags = [note.by]
+        if note.posted { tags.append("Posted") } else if note.promoted { tags.append("In Review") }
+        if note.resolved { tags.append("Resolved") }
+        return Look(heading: note.kind.title.uppercased(), tags: tags, body: note.body, color: note.kind.color,
+                    faded: note.resolved)
+    }
+
+    static func look(of comment: ForgeComment) -> Look {
+        Look(heading: comment.author, tags: ["on the Forge"], body: comment.body, color: .systemPurple,
+             faded: comment.bot)
+    }
+
+    static func height(of note: DiffNote, width: CGFloat) -> CGFloat { height(of: look(of: note), width: width) }
+    static func height(of comment: ForgeComment, width: CGFloat) -> CGFloat {
+        height(of: look(of: comment), width: width)
+    }
+
+    private let look: Look
     override var isFlipped: Bool { true }
 
-    init(note: DiffNote) {
-        self.note = note
+    convenience init(note: DiffNote) {
+        self.init(look: Self.look(of: note))
+        setAccessibilityLabel("\(note.kind.title) by \(note.by)\(note.resolved ? ", resolved" : ""): \(note.body)")
+    }
+
+    convenience init(comment: ForgeComment) {
+        self.init(look: Self.look(of: comment))
+        setAccessibilityLabel("Review comment by \(comment.author): \(comment.body)")
+    }
+
+    private init(look: Look) {
+        self.look = look
         super.init(frame: .zero)
-        setAccessibilityLabel("\(note.ink) by \(note.by): \(note.body)")
+        alphaValue = look.faded ? 0.55 : 1
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not made from a nib") }
 
     override func draw(_ dirtyRect: NSRect) {
-        let card = NSRect(x: Metrics.gutter, y: 5, width: Metrics.noteWidth, height: bounds.height - 10)
+        let card = NSRect(x: Metrics.gutter, y: 5, width: Self.width(in: bounds.width), height: bounds.height - 10)
         let shape = NSBezierPath(roundedRect: card, xRadius: 8, yRadius: 8)
         NSColor.controlBackgroundColor.setFill()
         shape.fill()
-        let ink: NSColor = switch note.ink {
-        case "Wrong", "Consider": .systemRed
-        case "House note": .systemBlue
-        default: .separatorColor
-        }
-        ink.setStroke()
+        look.color.withAlphaComponent(0.07).setFill()
+        shape.fill()
+        NSGraphicsContext.saveGraphicsState()
+        shape.addClip()
+        look.color.setFill()
+        NSRect(x: card.minX, y: card.minY, width: 4, height: card.height).fill()
+        NSGraphicsContext.restoreGraphicsState()
+        look.color.withAlphaComponent(0.5).setStroke()
         shape.stroke()
-        Self.words(of: note).draw(
-            with: card.insetBy(dx: Self.padding, dy: Self.padding),
+        Self.words(of: look).draw(
+            with: card.insetBy(dx: Self.padding, dy: Self.padding).offsetBy(dx: 3, dy: 0),
             options: [.usesLineFragmentOrigin, .usesFontLeading])
     }
 }
 
 struct Composer: View {
-    let save: (String) -> Void
+    let save: (NoteInk, String) -> Void
     let cancel: () -> Void
     @State private var text = ""
+    @State private var ink = NoteInk.note
     @FocusState private var focused: Bool
 
     var body: some View {
         VStack(alignment: .trailing, spacing: 6) {
+            HStack {
+                Picker("Ink", selection: $ink) {
+                    ForEach(NoteInk.allCases, id: \.self) { ink in
+                        Label(ink.title, systemImage: ink.symbol).tag(ink)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .fixedSize()
+                .help("Choose the ink with ⌃⌥1 to ⌃⌥4")
+                Spacer()
+            }
+            // The inks' keys, reachable while typing.
+            .background {
+                ForEach(NoteInk.allCases, id: \.self) { ink in
+                    Button(ink.title) { self.ink = ink }
+                        .keyboardShortcut(KeyEquivalent(ink.digit), modifiers: [.control, .option])
+                        .opacity(0)
+                }
+            }
             TextEditor(text: $text)
                 .font(.body)
                 .focused($focused)
@@ -419,15 +668,16 @@ struct Composer: View {
                 .overlay(RoundedRectangle(cornerRadius: 8).stroke(.separator))
             HStack {
                 Button("Cancel", action: cancel).keyboardShortcut(.cancelAction)
-                Button("Add Note") { save(text) }
+                Button("Add Note") { save(ink, text) }
                     .keyboardShortcut(.return, modifiers: .command)
                     .buttonStyle(.borderedProminent)
                     .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }
         .padding(.vertical, 6)
-        .frame(width: Metrics.noteWidth)
+        .frame(maxWidth: Metrics.noteWidth)
         .padding(.leading, Metrics.gutter)
+        .padding(.trailing, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .onAppear { focused = true }
     }

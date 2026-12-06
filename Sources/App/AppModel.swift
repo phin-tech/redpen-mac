@@ -51,12 +51,15 @@ struct LinePlace: Equatable {
     var oldSide: Bool
 }
 
-/// A branch's changes, read and parsed once, with its notes.
+/// A branch's or a pull request's changes, read and parsed once, with its notes.
 struct Changes {
-    var local: LocalChanges
-    var folder: String
+    var subject: Subject
     var files: [DiffFile]
     var notes: [DiffNote]
+    /// The Forge's review comments on lines, for a pull request.
+    var comments: [ForgeComment]
+    /// Files marked Viewed whose changes are as they were then.
+    var viewed: Set<String>
     var tour: TourView?
     /// Counts loads, so the diff knows when its rows are new.
     var version: Int
@@ -75,6 +78,7 @@ final class AppModel {
     var jumpToFile: String?
     var jumpToLine: LinePlace?
     var showsTour = true
+    var reviewing = Reviewing()
     var error: String?
     var loading = false
     /// Whether the lists have been read once.
@@ -87,7 +91,7 @@ final class AppModel {
     let fetch = FetchState()
     /// The Settings window's (`SettingsWindow.swift`).
     let preferences: Preferences
-    private var loads = 0
+    @ObservationIgnored var loads = 0
     let agent: AgentModel
 
     init() {
@@ -209,39 +213,10 @@ final class AppModel {
         loading = true
         defer { loading = false }
         do {
-            let started = ContinuousClock.now
             let (local, files) = try await engine.changes(folder)
-            let notes = try await engine.notes(local)
-            let tour = try await engine.tour(local)
-            let previousFolder = changes?.folder
-            // Another folder may have been chosen while this one was read.
-            guard destination == .local(folder) else { return }
-            loads += 1
-            changes = Changes(local: local, folder: folder, files: files, notes: notes, tour: tour, version: loads)
-            // The inspector is the tour's; with none it would only say so, taking the diff's room.
-            if changes?.folder != previousFolder { showsTour = tour != nil }
-            error = nil
-            let lines = files.reduce(0) { $0 + $1.lines.count }
-            log("read and parsed \(files.count) files, \(lines) rows in \(started.duration(to: .now))")
+            await show(Subject(local: local, folder: folder), files: files) { $0.destination == .local(folder) }
         } catch {
             changes = nil
-            self.error = "\(error)"
-        }
-    }
-
-    func addNote(path: String, line: DiffLine, body: String) async {
-        guard let engine, var current = changes,
-              let number = line.new ?? line.old
-        else { return }
-        do {
-            try await engine.addNote(
-                current.local, path: path, line: number,
-                oldSide: line.new == nil, code: line.text, body: body)
-            current.notes = try await engine.notes(current.local)
-            loads += 1
-            current.version = loads
-            changes = current
-        } catch {
             self.error = "\(error)"
         }
     }
@@ -279,8 +254,8 @@ struct Engine: Sendable {
         return (local, parsePatch(patch: local.patch))
     }
 
-    @concurrent func notes(_ local: LocalChanges) async throws -> [DiffNote] {
-        try core.loadNotes(subject: local.key, repo: local.repo, patch: local.patch)
+    @concurrent func notes(_ subject: Subject) async throws -> [DiffNote] {
+        try core.loadNotes(subject: subject.key, repo: subject.repo, patch: subject.patch)
     }
 
     @concurrent func hold(_ pull: PullRow, _ snooze: Snooze?) async throws {
@@ -295,15 +270,7 @@ struct Engine: Sendable {
         try core.loadConversation(key: pull.key, activity: pull.activity)
     }
 
-    @concurrent func tour(_ local: LocalChanges) async throws -> TourView? {
-        try core.loadTour(subject: local.key, head: local.head, patch: local.patch)
-    }
-
-    @concurrent func addNote(
-        _ local: LocalChanges, path: String, line: UInt32, oldSide: Bool, code: String, body: String
-    ) async throws {
-        _ = try core.addNote(
-            subject: local.key, repo: local.repo, head: local.head, path: path, line: line,
-            oldSide: oldSide, code: code, body: body)
+    @concurrent func tour(_ subject: Subject) async throws -> TourView? {
+        try core.loadTour(subject: subject.key, head: subject.head, patch: subject.patch)
     }
 }

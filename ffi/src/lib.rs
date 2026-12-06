@@ -20,6 +20,7 @@ mod local;
 mod notes;
 mod prompts;
 mod queue;
+mod review;
 mod settings;
 mod tour;
 
@@ -33,6 +34,7 @@ pub use local::LocalChanges;
 pub use notes::DiffNote;
 pub use prompts::{AgentPrompt, PromptScope};
 pub use queue::{CheckState, PullLabel, PullRow, QueueSection, SectionKind};
+pub use review::{ForgeComment, NoteInk, RemovedNote, ReviewComment, ReviewDraft, ReviewVerdict};
 pub use settings::{AgentChoice, AgentOption, ExcludedRepo, SettingsRecord};
 pub use tour::{NodeChange, TourDiagram, TourEdge, TourNode, TourStop, TourView};
 

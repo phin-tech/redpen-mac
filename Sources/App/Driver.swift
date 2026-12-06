@@ -258,6 +258,8 @@ struct Driver: NSViewRepresentable {
                 return await commandStep(word, rest)
             case "menu-dump":
                 return menuDump(rest)
+            case "time-redraw":
+                return await timeRedraw(rest, in: window)
             case "app-state":
                 return appState()
             case "expect-menu":

@@ -1292,6 +1292,7 @@ dependencies = [
  "redpen-core",
  "redpen-forges",
  "thiserror",
+ "toml",
  "tree-sitter-highlight",
  "tree-sitter-rust",
  "typecase-agent",

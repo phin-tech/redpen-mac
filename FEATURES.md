@@ -15,10 +15,10 @@ The verdicts here are my suggestions, not decisions.
 
 | # | Feature | Engine | Verdict | POC | Native Mac note |
 |---|---|---|---|---|---|
-| 1.1 | GitHub, Forgejo and Gitea accounts, several at once | forges | Core | | |
-| 1.2 | Sign in to GitHub through `gh`; tokens for others | forges, app | Core | | Keychain |
+| 1.1 | GitHub, Forgejo and Gitea accounts, several at once | forges | Built | | Settings › Accounts lists and removes them (confirmed), and a removed one's pull requests leave the lists; `ffi` tests, drive `remove-account`/`expect-accounts`/`expect-rows 0` on the copy |
+| 1.2 | Sign in to GitHub through `gh`; tokens for others | forges, app | Built (display) | | Add Account sheet (Red Pen › Add Account…, shot via `adding-account`/`sheet-shot`) and `Core::add_account`/`add_gh_account` built; only the database half is tested, never run live (Forge + Keychain) |
 | 1.3 | Keep an Account to some organizations | core | Later | | |
-| 1.4 | Refresh every N minutes, and on demand, one or all | forges, app | Core | | Background refresh, App Nap |
+| 1.4 | Refresh every N minutes, and on demand, one or all | forges, app | Built (all) | | Timer from `refresh_minutes`, ⌘R Refresh, ⌥⌘R Read the Lists Again; spinner and error popover in the toolbar, the step in the subtitle (shot via `fetching`). Off in drives (`expect-refreshing no`); never run against a Forge here |
 | 1.5 | Follow repositories | core | Later | | |
 | 1.6 | Pick a pull request that asks nothing of you (⌘⇧O) | core, forges | Later | | |
 
@@ -103,14 +103,14 @@ The verdicts here are my suggestions, not decisions.
 
 | # | Feature | Engine | Verdict | POC | Native Mac note |
 |---|---|---|---|---|---|
-| 8.1 | Menu bar extra with a count; global shortcut | app | Core | | `MenuBarExtra` |
-| 8.2 | Settings window | app, Typecase | Core | | `Settings` scene |
+| 8.1 | Menu bar extra with a count; global shortcut | app | Built (no shortcut) | | `MenuBarExtra`: Review Queue count, first 5, Refresh, Settings. Hidden in drives; `expect-menubar` checks its count, its look is unverified |
+| 8.2 | Settings window | app, Typecase | Built | | `Settings` scene: General, Accounts, Agent, Reviewing; drive `settings`/`settings-shot`, `set-refresh`/`expect-refresh` |
 | 8.3 | Themes, text size | app, Typecase | Change | | System colours and accent; no themes |
 | 8.4 | Command palette (⌘K) | Typecase | Later | | The Help menu already searches menus |
 | 8.5 | Open With: your own commands | core | Later | | |
 | 8.6 | Hooks | core, app | Later | | |
 | 8.7 | `redpen:` links and the browser extension | core, app | Later | | |
-| 8.8 | Open at login | app | Later | | `SMAppService` |
+| 8.8 | Open at login | app | Built | | `SMAppService.mainApp` toggle in General; never registered in drives, unverified (needs a signed app) |
 | 8.9 | Updates with Sparkle; release pipeline | app, scripts | Later | | |
 | 8.10 | Welcome, tours, How To, made-up pull requests | app, Typecase | Cut? | | |
 | 8.11 | Install the `redpen` command and agent skill | core, mcp | Later | | |

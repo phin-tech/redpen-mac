@@ -106,7 +106,8 @@ extension AppModel {
             changes?.look.since = kept?.since ?? seen.flatMap { $0 == subject.head ? nil : $0 }
         }
         diff.reset(for: subject.key)
-        await widen()
+        // On its own, so the changes count as shown, and the diff paints, before a clone is looked for and read.
+        Task { await widen() }
     }
 
     /// Widens the files shown to the whole of each, read from a clone with nothing fetched: Local Changes' own folder,
@@ -152,7 +153,11 @@ extension AppModel {
     func toggleSince() async {
         guard let engine, let current = changes else { return }
         guard let base = current.look.since, let key = current.subject.pull else {
-            changes?.look.said = "Nothing’s new since you last looked at these changes."
+            let nothing = "Nothing’s new since you last looked at these changes."
+            changes?.look.said = nothing
+            // Said for a moment, as there's nothing to do about it.
+            try? await Task.sleep(for: .seconds(4))
+            if changes?.look.said == nothing { changes?.look.said = nil }
             return
         }
         if current.look.sincePatch != nil {

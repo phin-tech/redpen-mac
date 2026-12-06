@@ -10,7 +10,7 @@ import AppKit
 /// - `look-since`: as View's Show Only What's New, waiting for the diff it gives.
 /// - `look-layer <notes|forge|house|tour> <on|off>`, `look-show-all`: as View › On the Diff.
 /// - `look-pin <path>:<line> <words>`: pins a tour stop there, as going to it from the tour does.
-/// - `look-unfold <n>`: clicks the `n`th fold, from 1. `look-wide`: waits for the whole files to be read.
+/// - `look-unfold <n>`: clicks the `n`th fold, from 1. `look-select-fold <n>`: selects it, for Return or n. `look-wide`: waits for the whole files to be read.
 ///   `look-widen`: reads them now, as showing the changes does, for clones given after.
 /// - `look-state`: the diff's rows, folds and look, on stderr.
 /// - `expect-look-folds <n>`, `expect-look-wide <yes|no>`, `expect-look-since <none|new|only>`,
@@ -60,6 +60,12 @@ extension Driver.Probe {
             let folds = diff.rows.indices.filter { if case .fold = diff.rows[$0] { true } else { false } }
             guard folds.indices.contains(n - 1) else { return fail("no fold \(rest) of \(folds.count)") }
             diff.unfold(folds[n - 1])
+        case "look-select-fold":
+            guard let diff = controller(in: window), let n = Int(rest) else { return fail("no diff shown") }
+            let folds = diff.rows.indices.filter { if case .fold = diff.rows[$0] { true } else { false } }
+            guard folds.indices.contains(n - 1) else { return fail("no fold \(rest) of \(folds.count)") }
+            diff.table.selectRowIndexes([folds[n - 1]], byExtendingSelection: false)
+            window.makeFirstResponder(diff.table)
         case "look-widen":
             await model.widen()
         case "look-wide":

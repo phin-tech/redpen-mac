@@ -173,6 +173,8 @@ enum NoteAction {
         table.mouseDraggedText = { [weak self] event in self?.textMouseDragged(event) }
         table.mouseUpText = { [weak self] in self?.textMouseUp() }
         let menu = NSMenu()
+        // Items are enabled as they're made, for what was clicked.
+        menu.autoenablesItems = false
         menu.delegate = self
         table.menu = menu
         scrollView.documentView = table
@@ -348,6 +350,9 @@ enum NoteAction {
         if case .fold = rows[safe: row] { return unfold(row) }
         guard let path = rows[safe: row]?.path, let line = rows[safe: row]?.line(on: textSide), line.kind != .hunk
         else { return }
+        // While only what's new shows, a removed line's number counts from the commit last looked at, not the base the
+        // notes are kept against, and such a note wouldn't be shown; so none is written there.
+        guard look.oldSideMarks || line.new != nil else { return NSSound.beep() }
         closeComposer()
         let key = LineKey(path, line)
         guard let at = rows.firstIndex(where: { $0.holds(key) }) else { return }
@@ -409,14 +414,15 @@ enum NoteAction {
                (selection.start.row...selection.end.row).contains(row) {
                 _ = add("Copy", #selector(copyTextClicked), false)
             }
-            _ = add("Add Note", #selector(noteClicked), false)
+            _ = add("Add Note", #selector(noteClicked), false).isEnabled = look.oldSideMarks || line.new != nil
             _ = add("Copy Lines", #selector(copyClicked), false)
         case .pair:
             if selectedText != nil, let selection = textSelection,
                (selection.start.row...selection.end.row).contains(row) {
                 _ = add("Copy", #selector(copyTextClicked), false)
             }
-            _ = add("Add Note", #selector(noteClicked), false)
+            _ = add("Add Note", #selector(noteClicked), false).isEnabled =
+                look.oldSideMarks || rows[row].line(on: textSide)?.new != nil
             _ = add("Copy Lines", #selector(copyClicked), false)
         case .note(let note):
             _ = add(note.resolved ? "Reopen" : "Resolve", #selector(resolveClicked), false)

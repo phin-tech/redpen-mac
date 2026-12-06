@@ -32,7 +32,8 @@ struct FileTree: View {
         .listStyle(.inset)
         .safeAreaInset(edge: .bottom) {
             if !files.isEmpty {
-                ViewedCount(viewed: viewed.count, of: files.count)
+                // Of the files shown: only what's new may leave out some marked Viewed.
+                ViewedCount(viewed: files.filter { viewed.contains($0.path) }.count, of: files.count)
             }
         }
     }

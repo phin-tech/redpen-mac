@@ -22,11 +22,13 @@ mod forge;
 mod holds;
 mod hooks;
 mod hotkey;
+mod house_files;
 mod links;
 mod lists;
 mod local;
 mod logs;
 mod marks;
+mod note_style;
 mod notes;
 mod open_with;
 mod picks;
@@ -36,6 +38,7 @@ mod review;
 mod settings;
 mod specialists;
 mod stacks;
+mod threads;
 mod tour;
 mod tour_thread;
 mod validate;
@@ -55,6 +58,7 @@ pub use following::FollowRow;
 pub use forge::{CheckRow, Progress, Refreshed};
 pub use holds::Snooze;
 pub use hotkey::{Hotkey, hotkey_from, read_hotkey};
+pub use house_files::{HouseFile, HouseNoteFile, house_files_local, place_house_files};
 pub use links::{RedPenLink, link_scheme};
 pub use lists::{
     ExcludeSpan, FilterSuggestion, FilterToken, ReadFilter, SavedSearchRow, read_filter, read_when,
@@ -62,6 +66,7 @@ pub use lists::{
 pub use local::LocalChanges;
 pub use logs::{LogLevel, LogSink, install_crash_reports, set_log_sink, unseen_crash_report};
 pub use marks::read_mark;
+pub use note_style::{NoteSizeChoice, NoteStyle};
 pub use notes::DiffNote;
 pub use open_with::{OpenWithRow, open_with_examples};
 pub use picks::{PullState, names_pull};
@@ -70,6 +75,7 @@ pub use queue::{CheckState, PullLabel, PullMark, PullRow, PullStack, QueueSectio
 pub use review::{ForgeComment, NoteInk, RemovedNote, ReviewComment, ReviewDraft, ReviewVerdict};
 pub use settings::{AgentChoice, AgentOption, ExcludedRepo, SettingsRecord};
 pub use specialists::{SpecialistsListener, SpecialistsRun};
+pub use threads::AnswerDraft;
 pub use tour::{NodeChange, TourDiagram, TourEdge, TourNode, TourStop, TourView};
 pub use tour_thread::TourSaid;
 pub use validate::{CommentSaid, ValidateWhat, Validated, stop_validators};

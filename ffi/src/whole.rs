@@ -157,7 +157,7 @@ impl Core {
 
 impl Core {
     /// A clone of `repo` that has every one of `commits`.
-    fn clone_with(
+    pub(crate) fn clone_with(
         &self,
         repo: &str,
         commits: &[&str],

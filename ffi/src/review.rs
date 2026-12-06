@@ -120,6 +120,10 @@ pub struct ForgeComment {
     /// Seconds since 1970.
     pub at: i64,
     pub bot: bool,
+    /// The Forge's own number for it; none when it wasn't fetched with one, and then it can't be answered.
+    pub id: Option<u64>,
+    /// The first comment of its thread, which an answer goes to, since GitHub only takes an answer to that one.
+    pub root: Option<u64>,
 }
 
 fn side(old_side: bool) -> Side {
@@ -420,11 +424,16 @@ impl Core {
             .database()
             .conversation(&key, activity)?
             .unwrap_or_default();
+        let roots = crate::threads::roots(&comments);
         Ok(comments
             .into_iter()
             .filter_map(|comment| {
                 let CommentKind::Inline {
-                    path, line, code, ..
+                    path,
+                    line,
+                    code,
+                    id,
+                    ..
                 } = comment.kind
                 else {
                     return None;
@@ -444,6 +453,8 @@ impl Core {
                     body: comment.body,
                     at: comment.at.as_second(),
                     bot: comment.bot,
+                    root: id.map(|id| roots.get(&id).copied().unwrap_or(id)),
+                    id,
                 })
             })
             .collect())

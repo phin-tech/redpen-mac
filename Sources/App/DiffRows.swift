@@ -42,6 +42,7 @@ struct LineKey: Hashable {
             : changes.comments.filter { look.oldSideMarks || !$0.oldSide }
         var notes = Dictionary(grouping: notesShown, by: \.path)
         var comments = Dictionary(grouping: commentsShown, by: \.path)
+        var house = look.hidden.contains(.house) ? [:] : Dictionary(grouping: changes.house, by: \.path)
         let pinned = look.hidden.contains(.tour) ? nil : look.pinned
         for file in changes.files {
             let viewed = changes.viewed.contains(file.path)
@@ -54,6 +55,9 @@ struct LineKey: Hashable {
                 rows.append(.stop(whole))
                 stop = nil
             }
+            // A House note on the whole file is under its heading.
+            rows += (house[path] ?? []).filter { $0.line == nil }.map(DiffRow.house)
+            house[path]?.removeAll { $0.line == nil }
             for line in file.lines { longest = max(longest, LineCell.columns(of: line.text)) }
 
             /// The notes, comments and pinned stop on `line`, each placed once.
@@ -63,18 +67,19 @@ struct LineKey: Hashable {
                         && (onOld ? line.new == nil || line.kind == .context : true)
                 }
                 var found: [DiffRow] = []
-                if let said = comments[path], !said.isEmpty {
-                    let here = said.filter { isHere($0.oldSide, $0.line) }
-                    if !here.isEmpty {
-                        found += here.map(DiffRow.comment)
-                        comments[path]?.removeAll { comment in here.contains(comment) }
-                    }
+                let said = comments[path].map { $0.filter { isHere($0.oldSide, $0.line) } } ?? []
+                let written = notes[path].map { $0.filter { isHere($0.oldSide, $0.line) } } ?? []
+                if !said.isEmpty || !written.isEmpty {
+                    // Each thread together: a comment with the Answers to it, a note with its replies.
+                    found += threaded(said, written)
+                    comments[path]?.removeAll { comment in said.contains(comment) }
+                    notes[path]?.removeAll { note in written.contains { $0.id == note.id } }
                 }
-                if let written = notes[path], !written.isEmpty {
-                    let here = written.filter { isHere($0.oldSide, $0.line) }
+                if let files = house[path], !files.isEmpty {
+                    let here = files.filter { $0.line.map { isHere(false, $0) } == true }
                     if !here.isEmpty {
-                        found += here.map(DiffRow.note)
-                        notes[path]?.removeAll { note in here.contains { $0.id == note.id } }
+                        found += here.map(DiffRow.house)
+                        house[path]?.removeAll { here.contains($0) }
                     }
                 }
                 if let pin = stop, let number = pin.line, isHere(pin.oldSide, number) {
@@ -86,7 +91,7 @@ struct LineKey: Hashable {
 
             let shown = shownLines(file, look: look, unfolded: unfolded,
                                    marked: markedLines(path, notes: notes[path] ?? [], comments: comments[path] ?? [],
-                                                       stop: stop))
+                                                       house: house[path] ?? [], stop: stop))
             if look.split {
                 var removed: [DiffLine] = []
                 var added: [DiffLine] = []
@@ -143,10 +148,10 @@ struct LineKey: Hashable {
     }
 
     /// The lines with something on them, by side and number, which stay out of folds.
-    private static func markedLines(_ path: String, notes: [DiffNote], comments: [ForgeComment], stop: PinnedStop?)
-        -> (old: Set<UInt32>, new: Set<UInt32>)
-    {
-        var marked = (old: Set<UInt32>(), new: Set<UInt32>())
+    private static func markedLines(
+        _ path: String, notes: [DiffNote], comments: [ForgeComment], house: [HouseFile], stop: PinnedStop?
+    ) -> (old: Set<UInt32>, new: Set<UInt32>) {
+        var marked = (old: Set<UInt32>(), new: Set<UInt32>(house.compactMap(\.line)))
         for (oldSide, line) in notes.map({ ($0.oldSide, $0.line) }) + comments.map({ ($0.oldSide, $0.line) }) {
             if oldSide { marked.old.insert(line) } else { marked.new.insert(line) }
         }

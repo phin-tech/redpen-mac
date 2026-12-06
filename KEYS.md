@@ -16,10 +16,14 @@ one used twice.
 | ⇧⌘C | Copy the branch name | foreground |
 | ⌘C | Copy the selected pull request's link (in the list) | foreground |
 | ⌥⌘1 / 2 / 3 | Snooze 3 hours / until tomorrow / until Monday | foreground |
+| ⌥⌘4 | Snooze Until… (calendar, presets, typed time) | foreground |
 | ⌘⌫, or ⌫ in the list | Dismiss until something happens | foreground |
 | ⌘Z / ⇧⌘Z | Undo / Redo a Snooze or Dismiss | yes (through the undo manager) |
 | ⌥⌘I | Show the inspector (the tour) | yes |
 | ⌥⌘K | Show Checks (⇧⌘3 would follow ⇧⌘1/2, but it's the Mac's screenshot) | listed by `shortcuts`; acts through `@FocusedValue`, so foreground |
+| ⌘1 … ⌘9 | Go to Saved Search 1 to 9 | foreground (the Go menu lists them from a focused value) |
+| ⌥⌘S | Save Search… | foreground |
+| Space, Return in the search field | Make a whole filter (`repo:x`) a token | foreground (drive sets the text: `lists-type`) |
 | ⌃⌘S | Show or hide the sidebar | system |
 | n, Return | Note on the selected line of a diff | yes |
 | ⌘Return / Escape | Add the note / cancel it | yes |

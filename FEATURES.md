@@ -29,12 +29,12 @@ The verdicts here are my suggestions, not decisions.
 | 2.1 | Review Queue (Direct, Returns), Team Requests, Your Move, Waiting, Drafts, Following, Picked | core | Core | Built: drive `expect-rows`, shots | Sectioned `List` |
 | 2.2 | Sidebar Places with counts | app | Core | Built: Places with badges, ⌃⌘1–6; shots | Source list with badges |
 | 2.3 | "What's new since you looked" on each row | core | Core | Built: reason line on rows; shots | |
-| 2.4 | Filter bar: `repo:`, `author:`, `is:`, labels, words, exclusions | core | Core | words only | `.searchable` with tokens |
-| 2.5 | Sort and group (`sort:`, `group:`, group by repository) | core | Later | | |
-| 2.6 | Saved Searches (⌘1–9) | core, app | Later | | Sidebar section |
-| 2.7 | Snooze (presets, calendar, typed time) | core | Core | | Popover with date picker |
+| 2.4 | Filter bar: `repo:`, `author:`, `is:`, labels, words, exclusions | core | Core | Built: `Core::load_lists(filter)` reads it with the core's `Narrow`; `.searchable` with tokens and suggestions; `ffi` tests, drive `lists-type`/`lists-expect-tokens`/`expect-rows`/`lists-expect-suggested`, shots. Typing in the field and picking a suggestion: foreground | `.searchable` with tokens |
+| 2.5 | Sort and group (`sort:`, `group:`, group by repository) | core | Later | Built: `Lists::arranged`, a section per heading; View › Group by Repository; `ffi` tests, drive `lists-group`/`lists-state`/`lists-expect-sections`, shots. The menu toggle's checkmark: foreground | |
+| 2.6 | Saved Searches (⌘1–9) | core, app | Later | Built: sidebar section with counts, Save Search… sheet (⌥⌘S), Delete in the row's menu, written to the settings file; `ffi` tests, drive `lists-save`/`lists-search`/`lists-expect-count`/`lists-delete`, sheet shot. ⌘1–9 and the sidebar's look: foreground (the hidden capture draws no sidebar) | Sidebar section |
+| 2.7 | Snooze (presets, calendar, typed time) | core | Core | Built: Snooze › Until… (⌥⌘4), a sheet with presets, a graphical `DatePicker` and typed times (`read_when`, Typecase's date reading); `Snooze::At`, Undo/Redo; `ffi` tests, drive `lists-snooze +2d`/`undo`/`redo`, sheet shots | Sheet with date picker |
 | 2.8 | Dismiss, and undo | core | Core | Built: Dismiss, Undo and Redo; drive checks | ⌘Z through `UndoManager` |
-| 2.9 | Exclude a repository for a time; Only These Repositories | core | Later | | |
+| 2.9 | Exclude a repository for a time; Only These Repositories | core | Later | Built: the lists leave out excluded and limited repositories as the GPUI app does; Pull Request › Exclude the Repository (day, week, month, good, until…), Show Only This Repository, Show Every Repository, each with Undo; `ffi` tests, drive `lists-exclude`/`lists-only` with `undo`/`redo`. Editing the limit list in Settings: not built | |
 | 2.10 | Marks: your own words on a pull request | core | Later | | Finder-tag style |
 | 2.11 | Stacks, including GitHub's, with `gh stack` links | core | Later | | |
 | 2.12 | Single-key and leader-key control (`j`, `k`, `Space`…) | app | Change? | | Menus and standard keys first; vim keys as an option |

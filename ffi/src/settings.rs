@@ -76,13 +76,13 @@ fn kind(choice: AgentChoice) -> AgentKind {
 }
 
 impl Core {
-    fn settings_file(&self) -> PathBuf {
+    pub(crate) fn settings_file(&self) -> PathBuf {
         self.folder.join("settings.toml")
     }
 
     /// Writes `settings`, keeping what the file has that they don't. A list left out of the file when empty, as the
     /// clone folders are, would come back from the old file in that merge, so it's taken out by name.
-    fn write_settings(&self, settings: &Settings) -> Result<(), FfiError> {
+    pub(crate) fn write_settings(&self, settings: &Settings) -> Result<(), FfiError> {
         let path = self.settings_file();
         settings.save(&path).map_err(saving)?;
         if settings.clones.is_empty() {

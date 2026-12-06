@@ -11,6 +11,8 @@ use crate::{Core, FfiError};
 pub struct QueueSection {
     pub kind: SectionKind,
     pub title: String,
+    /// The heading its pull requests are together under, when the lists are grouped (`group:`).
+    pub group: Option<String>,
     pub pulls: Vec<PullRow>,
 }
 
@@ -99,7 +101,7 @@ fn reason(item: &Item) -> String {
     }
 }
 
-fn row(item: &Item, findings: u32) -> PullRow {
+pub(crate) fn row(item: &Item, findings: u32) -> PullRow {
     let pull = &item.pull;
     PullRow {
         findings,
@@ -162,6 +164,7 @@ impl Core {
             .map(|section| QueueSection {
                 kind: section.into(),
                 title: section.title().to_string(),
+                group: None,
                 pulls: lists
                     .section(section)
                     .iter()

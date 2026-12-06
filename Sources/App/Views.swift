@@ -43,6 +43,7 @@ struct RootView: View {
         .toolbar { FetchStatus(model: model) }
         .reviewFocus(model)
         .checksFocus(model)
+        .listsSheets(model)
         .task { await model.reload() }
         .onAppear { model.undoManager = undoManager }
         .onChange(of: undoManager) { _, manager in model.undoManager = manager }
@@ -66,6 +67,7 @@ struct Sidebar: View {
                     }
                 }
             }
+            SavedSearchesSection(model: model)
             Section("Local Changes") {
                 ForEach(model.folders, id: \.self) { folder in
                     Label(URL(filePath: folder).lastPathComponent, systemImage: "folder")
@@ -85,8 +87,8 @@ struct QueueList: View {
 
     var body: some View {
         List(selection: $model.selectedPull) {
-            ForEach(model.visibleSections, id: \.title) { section in
-                Section(section.title) {
+            ForEach(model.visibleSections, id: \.sectionID) { section in
+                Section {
                     ForEach(section.pulls, id: \.key) { pull in
                         PullRowView(pull: pull)
                             .tag(pull.key)
@@ -101,6 +103,8 @@ struct QueueList: View {
                                 .tint(.indigo)
                             }
                     }
+                } header: {
+                    SectionHeading(section: section)
                 }
             }
         }
@@ -113,7 +117,13 @@ struct QueueList: View {
                 HoldActions(model: model, pull: pull)
             }
         }
-        .searchable(text: $model.search, isPresented: $model.searchFocused, placement: .sidebar, prompt: "Search")
+        .searchable(text: $model.search, tokens: Bindable(model.lists).tokens, isPresented: $model.searchFocused,
+                    placement: .sidebar, prompt: "Search or filter: repo:, author:, is:…") { TokenLabel(token: $0) }
+        .searchSuggestions { FilterSuggestions(model: model) }
+        // A filter typed whole becomes a token, as the GPUI app's filter bar makes a pill.
+        .onChange(of: model.search) { model.absorbTokens() }
+        .onChange(of: model.lists.tokens) { old, _ in model.tokensChanged(from: old) }
+        .onSubmit(of: .search) { model.absorbTokens(all: true) }
         // Delete dismisses the selected row and ⌘C copies its link, as they act on a selection anywhere on the Mac.
         .onDeleteCommand { dismissSelected() }
         .onKeyPress(keys: [.delete, .deleteForward]) { _ in
@@ -124,14 +134,14 @@ struct QueueList: View {
             guard let pull = model.pull else { return [] }
             return [NSItemProvider(object: pull.url as NSString)]
         }
-        .navigationTitle(model.place.title)
+        .navigationTitle(model.listTitle)
         .navigationSubtitle(model.fetch.line ?? "\(model.visibleSections.reduce(0) { $0 + $1.pulls.count }) pull requests")
         .overlay {
             if let error = model.error {
                 ContentUnavailableView("Couldn’t Read the Lists", systemImage: "exclamationmark.triangle",
                                        description: Text(error))
-            } else if model.visibleSections.isEmpty && !model.search.isEmpty {
-                ContentUnavailableView.search(text: model.search)
+            } else if model.visibleSections.isEmpty && !model.filterText.isEmpty {
+                ContentUnavailableView.search(text: model.filterText)
             }
         }
     }
@@ -262,11 +272,15 @@ struct HoldActions: View {
                 .keyboardShortcut("2", modifiers: [.command, .option])
             Button("Until Monday") { hold(.monday) }
                 .keyboardShortcut("3", modifiers: [.command, .option])
+            Button("Until…") { if let pull { model.lists.choosing = .snooze(pull) } }
+                .keyboardShortcut("4", modifiers: [.command, .option])
         }
         .disabled(pull == nil)
         Button("Dismiss Until Something Happens", systemImage: "checkmark") { hold(nil) }
             .keyboardShortcut(.delete, modifiers: .command)
             .disabled(pull == nil)
+        Divider()
+        RepoActions(model: model, pull: pull)
     }
 
     private func hold(_ snooze: Snooze?) {

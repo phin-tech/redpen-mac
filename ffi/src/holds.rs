@@ -14,6 +14,8 @@ pub enum Snooze {
     Tomorrow,
     /// Nine next Monday morning.
     Monday,
+    /// A time chosen on a calendar or typed, in seconds since 1970.
+    At { until: i64 },
 }
 
 #[uniffi::export]
@@ -25,14 +27,22 @@ impl Core {
         place: String,
         snooze: Option<Snooze>,
     ) -> Result<(), FfiError> {
-        let until = snooze.map(|snooze| {
-            match snooze {
-                Snooze::Later => SnoozeFor::Later,
-                Snooze::Tomorrow => SnoozeFor::Tomorrow,
-                Snooze::Monday => SnoozeFor::Monday,
+        let now = jiff::Zoned::now();
+        let until = match snooze {
+            None => None,
+            Some(Snooze::At { until }) => {
+                let until = Timestamp::from_second(until)
+                    .map_err(|error| FfiError::Other(format!("{error}")))?;
+                // As the GPUI app's date prompt does: a time gone by would be a Snooze that's already over.
+                if until <= now.timestamp() {
+                    return Err(FfiError::Other("That time’s already gone.".into()));
+                }
+                Some(until)
             }
-            .until(&jiff::Zoned::now())
-        });
+            Some(Snooze::Later) => Some(SnoozeFor::Later.until(&now)),
+            Some(Snooze::Tomorrow) => Some(SnoozeFor::Tomorrow.until(&now)),
+            Some(Snooze::Monday) => Some(SnoozeFor::Monday.until(&now)),
+        };
         Ok(self.database().hold(
             &key,
             &Hold {
@@ -61,5 +71,31 @@ mod tests {
         assert!(core.database().holds().unwrap().contains_key("1:o/r#2"));
         core.release_pull("1:o/r#2".into()).unwrap();
         assert!(core.database().holds().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_snooze_lasts_until_the_time_chosen_and_refuses_one_gone_by() {
+        let core = Core::in_memory();
+        let until = Timestamp::now().as_second() + 86_400;
+        core.hold_pull(
+            "1:o/r#3".into(),
+            "review".into(),
+            Some(Snooze::At { until }),
+        )
+        .unwrap();
+        let holds = core.database().holds().unwrap();
+        assert_eq!(
+            holds["1:o/r#3"].until.map(Timestamp::as_second),
+            Some(until)
+        );
+        let gone = Timestamp::now().as_second() - 60;
+        assert!(
+            core.hold_pull(
+                "1:o/r#4".into(),
+                "review".into(),
+                Some(Snooze::At { until: gone })
+            )
+            .is_err()
+        );
     }
 }

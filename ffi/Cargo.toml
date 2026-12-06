@@ -20,6 +20,8 @@ path = "src/bin/bindgen.rs"
 redpen-core = { path = "../../redpen/crates/core" }
 redpen-forges = { path = "../../redpen/crates/forges" }
 anyhow = "1"
+typecase-dates = { git = "https://git.phin.tech/sam/typecase.git", tag = "v0.30.3" }
+typecase-query = { git = "https://git.phin.tech/sam/typecase.git", tag = "v0.30.3" }
 typecase-agent = { git = "https://git.phin.tech/sam/typecase.git", tag = "v0.30.3" }
 thiserror = "2"
 toml = "1"

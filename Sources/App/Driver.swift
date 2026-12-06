@@ -28,6 +28,7 @@ import SwiftUI
 /// - The Agent panel's, in `DriverAgent.swift`: `agent-show`, `agent-all <on|off>`, `agent-stand-in`, `agent-send`,
 ///   events as the agent would say them (`agent-say`, `agent-think`, `agent-tool`, `agent-tool-end`, `agent-done`,
 ///   `agent-fail`, `agent-end`), `agent-wait`, `agent-state`, and `expect-agent…` checks.
+/// - The lists' (filter, Saved Searches, Snooze until, Exclude), in `DriverLists.swift`: each starts `lists-`.
 /// - Reviewing: `pull-patch <file>` (the selected pull request's patch, in place of its Forge), `show
 ///   <description|changes>`, `note-in <ink> <words>`, `select-note <n>`, `act <resolve|promote|delete|ink>` on it,
 ///   `viewed <path|first>`, `review`, `cancel-review`, `post-review <summary>` (refused: a drive never posts),
@@ -238,6 +239,8 @@ struct Driver: NSViewRepresentable {
                 return await forgeStep(word, rest, in: window)
             case let word where word.hasPrefix("agent-") || word.hasPrefix("expect-agent"):
                 return await agentStep(word, rest)
+            case let word where word.hasPrefix("lists-"):
+                return await listsStep(word, rest)
             case "quit":
                 return false
             default:

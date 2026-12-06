@@ -189,7 +189,7 @@ fn failed(error: &anyhow::Error) -> FfiError {
 impl Core {
     /// Keeps `fresh`, the pull request `key` as its Forge has it now, or with none lets it go, as it's merged or
     /// closed. It stays picked or followed as it was, since the Forge's answer for one pull request can't say.
-    fn keep_refreshed(
+    pub(crate) fn keep_refreshed(
         &self,
         key: &str,
         old: &Pull,
@@ -245,6 +245,10 @@ impl Core {
     /// closed. Says which.
     pub fn refresh_pull(&self, key: String) -> Result<String, FfiError> {
         let (pull, account) = self.pull_and_account(&key)?;
+        // A picked one stays listed once it's closed or merged, with its state (`picks.rs`).
+        if pull.picked {
+            return self.refresh_pick(&key, &pull, &account);
+        }
         let fresh = redpen_forges::fetch_pick(&account, &pull.repo, pull.number)
             .map_err(|error| failed(&error))?;
         self.keep_refreshed(&key, &pull, fresh)

@@ -1291,6 +1291,7 @@ dependencies = [
  "jiff",
  "redpen-core",
  "redpen-forges",
+ "serde_json",
  "thiserror",
  "toml",
  "tree-sitter-bash",
@@ -1310,6 +1311,7 @@ dependencies = [
  "typecase-dates",
  "typecase-query",
  "uniffi",
+ "ureq",
 ]
 
 [[package]]

@@ -102,6 +102,9 @@ struct QueueList: View {
             }
         }
         .listStyle(.inset)
+        // A List made with no rows keeps one line's height for rows that arrive later, as a first pick into empty
+        // lists does, so it's made again once it has some.
+        .id(model.visibleSections.isEmpty)
         .contextMenu(forSelectionType: String.self) { keys in
             // The Pull Request menu's commands, on the row clicked, which may not be the one selected.
             if let pull = model.sections.flatMap(\.pulls).first(where: { keys.contains($0.key) }) {
@@ -154,8 +157,10 @@ struct PullRowView: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            CheckMark(state: pull.checks)
-                .frame(width: 14)
+            Group {
+                if pull.state == .open { CheckMark(state: pull.checks) } else { PullStateMark(state: pull.state) }
+            }
+            .frame(width: 14)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline) {
                     Text(pull.title).fontWeight(.semibold).lineLimit(1)
@@ -237,6 +242,7 @@ struct PullDetail: View {
                 HStack(spacing: 6) {
                     CheckMark(state: pull.checks).fixedSize()
                     Text(verbatim: "\(pull.repo) #\(pull.number) by \(pull.author)")
+                    PullStateMark(state: pull.state, words: true)
                     if pull.conflicts {
                         Label("Conflicts", systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
                     }

@@ -33,6 +33,9 @@ enum AppCommands {
     static let file: [AppCommand] = [
         AppCommand(id: "local.open", name: "Open Local Changes…", place: MenuPlace(spot: .file), key: CommandKey("o"),
                    keywords: ["folder", "branch", "clone"]) { $0.model.chooseFolder() },
+        AppCommand(id: "queue.pick", name: "Review a Pull Request…", place: MenuPlace(spot: .file),
+                   key: CommandKey("o", [.command, .shift]),
+                   keywords: ["pick", "address", "url", "link", "track", "closed", "merged"]) { $0.model.askPick() },
         AppCommand(id: "local.reload", name: "Read the Local Changes Again", place: MenuPlace(spot: .file),
                    keywords: ["reload", "refresh"], windowBound: true,
                    isEnabled: { if case .local = $0.model.destination { true } else { false } }) { context in
@@ -108,28 +111,36 @@ enum AppCommands {
     private static func pullCommand(
         _ id: String, _ name: String, _ place: MenuPlace, key: CommandKey? = nil, keywords: [String] = [],
         symbol: String? = nil, isShown: @escaping (CommandContext) -> Bool = { _ in true },
+        isEnabled: @escaping (PullRow) -> Bool = { _ in true },
         _ run: @escaping (CommandContext, PullRow) -> Void
     ) -> AppCommand {
         AppCommand(id: id, name: name, place: place, key: key, keywords: keywords, inRowMenu: true, symbol: symbol,
-                   isShown: isShown, isEnabled: { $0.pull != nil }) { context in
+                   isShown: isShown, isEnabled: { $0.pull.map(isEnabled) ?? false }) { context in
             if let pull = context.pull { run(context, pull) }
         }
     }
 
     private static func forge(_ id: String, _ name: String, section: Int, ask: ForgeAsk,
-                              keywords: [String] = []) -> AppCommand {
+                              keywords: [String] = [], isEnabled: @escaping (PullRow) -> Bool = { _ in true })
+        -> AppCommand {
         pullCommand(id, name, MenuPlace(spot: .pullRequest, submenu: "On the Forge", subsection: section),
-                    keywords: keywords + ["forge"]) { context, pull in context.model.ask(ask, about: pull) }
+                    keywords: keywords + ["forge"], isEnabled: isEnabled) { context, pull in
+            context.model.ask(ask, about: pull)
+        }
     }
 
     private static func forge(_ id: String, _ name: String, section: Int, action: ForgeAction,
-                              keywords: [String] = [], isShown: @escaping (CommandContext) -> Bool = { _ in true })
+                              keywords: [String] = [], isShown: @escaping (CommandContext) -> Bool = { _ in true },
+                              isEnabled: @escaping (PullRow) -> Bool = { _ in true })
         -> AppCommand {
         pullCommand(id, name, MenuPlace(spot: .pullRequest, submenu: "On the Forge", subsection: section),
-                    keywords: keywords + ["forge"], isShown: isShown) { context, pull in
+                    keywords: keywords + ["forge"], isShown: isShown, isEnabled: isEnabled) { context, pull in
             Task { await context.model.act(action, on: pull) }
         }
     }
+
+    /// Whether it's still open: a closed or merged one (a pick, `Picks.swift`) can't be merged, closed or approved.
+    private static let isOpen: (PullRow) -> Bool = { $0.state == .open }
 
     private static let snooze = MenuPlace(spot: .pullRequest, section: 1, submenu: "Snooze")
     private static func exclude(_ subsection: Int = 0) -> MenuPlace {
@@ -155,33 +166,34 @@ enum AppCommands {
             }
         },
         forge("forge.comment", "Comment…", section: 0, ask: .comment),
-        forge("forge.approve", "Approve…", section: 0, ask: .approve, keywords: ["review", "lgtm"]),
-        forge("forge.request-changes", "Request Changes…", section: 0, ask: .requestChanges, keywords: ["review"]),
+        forge("forge.approve", "Approve…", section: 0, ask: .approve, keywords: ["review", "lgtm"],
+              isEnabled: isOpen),
+        forge("forge.request-changes", "Request Changes…", section: 0, ask: .requestChanges, keywords: ["review"],
+              isEnabled: isOpen),
         pullCommand("forge.squash", ForgeMerge.squash.menuTitle,
-                    MenuPlace(spot: .pullRequest, submenu: "On the Forge", subsection: 1), keywords: ["forge"]) {
-            $0.model.confirm(.squash, of: $1)
-        },
+                    MenuPlace(spot: .pullRequest, submenu: "On the Forge", subsection: 1), keywords: ["forge"],
+                    isEnabled: isOpen) { $0.model.confirm(.squash, of: $1) },
         pullCommand("forge.merge", ForgeMerge.merge.menuTitle,
-                    MenuPlace(spot: .pullRequest, submenu: "On the Forge", subsection: 1), keywords: ["forge"]) {
-            $0.model.confirm(.merge, of: $1)
-        },
+                    MenuPlace(spot: .pullRequest, submenu: "On the Forge", subsection: 1), keywords: ["forge"],
+                    isEnabled: isOpen) { $0.model.confirm(.merge, of: $1) },
         pullCommand("forge.rebase", ForgeMerge.rebase.menuTitle,
                     MenuPlace(spot: .pullRequest, submenu: "On the Forge", subsection: 1),
-                    keywords: ["forge", "merge"]) { $0.model.confirm(.rebase, of: $1) },
+                    keywords: ["forge", "merge"], isEnabled: isOpen) { $0.model.confirm(.rebase, of: $1) },
         pullCommand("forge.merge-when-ready", ForgeMerge.whenReady.menuTitle,
                     MenuPlace(spot: .pullRequest, submenu: "On the Forge", subsection: 1),
-                    keywords: ["forge", "auto-merge"]) { $0.model.confirm(.whenReady, of: $1) },
+                    keywords: ["forge", "auto-merge"], isEnabled: isOpen) { $0.model.confirm(.whenReady, of: $1) },
         forge("forge.update-branch", "Update Branch", section: 1, action: .updateBranch,
-              keywords: ["base", "rebase"]),
+              keywords: ["base", "rebase"], isEnabled: isOpen),
         forge("forge.ready", "Mark Ready for Review", section: 2, action: .readyForReview, keywords: ["draft"],
-              isShown: { $0.pull?.draft == true }),
+              isShown: { $0.pull?.draft == true }, isEnabled: isOpen),
         forge("forge.draft", "Convert to Draft", section: 2, action: .convertToDraft,
-              isShown: { $0.pull?.draft != true }),
+              isShown: { $0.pull?.draft != true }, isEnabled: isOpen),
         forge("forge.reviewers", "Request Reviewers…", section: 2, ask: .reviewers),
         forge("forge.add-labels", "Add Labels…", section: 2, ask: .addLabels),
         forge("forge.remove-labels", "Remove Labels…", section: 2, ask: .removeLabels),
-        forge("forge.close", "Close…", section: 3, ask: .close),
-        forge("forge.reopen", "Reopen", section: 3, action: .reopen),
+        forge("forge.close", "Close…", section: 3, ask: .close, isEnabled: isOpen),
+        // Only a closed one: a merged one can't be reopened, and an open one needn't be.
+        forge("forge.reopen", "Reopen", section: 3, action: .reopen, isEnabled: { $0.state == .closed }),
         AppCommand(id: "checks.again", name: "Check Again", place: MenuPlace(spot: .pullRequest),
                    keywords: ["ci", "status", "reload"], isEnabled: { $0.showsChecks }) { context in
             if let pull = context.model.pull { Task { await context.model.loadChecks(pull) } }
@@ -211,6 +223,11 @@ enum AppCommands {
         pullCommand("pull.dismiss", "Dismiss Until Something Happens", MenuPlace(spot: .pullRequest, section: 1),
                     key: CommandKey(key: .delete), keywords: ["hide", "done"], symbol: "checkmark") { context, pull in
             Task { await context.model.hold(pull, nil) }
+        },
+        pullCommand("pull.stop-reviewing", "Stop Reviewing", MenuPlace(spot: .pullRequest, section: 1),
+                    keywords: ["unpick", "picked", "remove", "done"], symbol: "bookmark.slash",
+                    isShown: { $0.pull?.picked == true }) { context, pull in
+            Task { await context.model.stopReviewing(pull) }
         },
         pullCommand("repo.exclude-day", "For a Day", exclude(), keywords: ["exclude", "repository", "hide"]) {
             context, pull in Task { await context.model.exclude(pull.repo, .day) }

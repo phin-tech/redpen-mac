@@ -184,6 +184,7 @@ impl Core {
             accounts.contains(&pull.account)
                 && !settings.leaves_out(&pull.repo, pull.picked || pull.followed, now)
         });
+        crate::picks::settle_closed(&mut pulls, &self.pick_states());
         let lists = Lists::make_seen(
             pulls,
             &database.holds()?,
@@ -210,7 +211,9 @@ impl Core {
         let (lists, findings) = self.shown(&settings)?;
         // Arranged even with nothing narrowed, since `sort:` and `group:` alone leave the narrowing empty.
         let lists = lists.narrowed(&narrow).arranged(narrow.sort, group);
-        Ok(sections(&lists, group, &findings))
+        let mut sections = sections(&lists, group, &findings);
+        crate::picks::show_states(&mut sections, &self.pick_states());
+        Ok(sections)
     }
 
     /// What the search field offers: the repositories, organizations, authors, labels, topics and marks in the lists,

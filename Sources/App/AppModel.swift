@@ -82,6 +82,8 @@ final class AppModel {
     var showsTour = true
     var reviewing = Reviewing()
     var forge = ForgeActing()
+    /// Review a Pull Request… (`Picks.swift`).
+    var picks = PickState()
     var checks = ChecksState()
     var error: String?
     var loading = false

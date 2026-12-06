@@ -85,7 +85,7 @@ impl Core {
 
     /// Keeps what each Account fetched, as the GPUI app's `Queue::take` does, less its Hooks and the repositories
     /// Settings leaves out, which come with Settings.
-    fn take(
+    pub(crate) fn take(
         &self,
         results: Vec<(Account, anyhow::Result<Vec<Pull>>)>,
     ) -> Result<Refreshed, FfiError> {
@@ -150,6 +150,14 @@ impl Core {
                     .collect();
                 let pulls = redpen_forges::fetch(&account, &mine, &|step| {
                     progress.said(step_said(&host, step));
+                })
+                .and_then(|mut pulls| {
+                    // A picked pull request that's closed or merged stays listed, with its state (`picks.rs`).
+                    self.add_closed_picks(&account, &mine, &mut pulls, &|repo, number| {
+                        crate::picks::fetch_with_state(&account, repo, number)
+                    })
+                    .map_err(|error| anyhow::anyhow!("{error}"))?;
+                    Ok(pulls)
                 });
                 progress.said(match &pulls {
                     Ok(pulls) => format!("{host}: {} pull requests.", pulls.len()),

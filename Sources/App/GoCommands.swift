@@ -14,6 +14,8 @@ struct PullCommands: Commands {
     var body: some Commands {
         CommandMenu("Pull Request") {
             PullActions(pull: pull)
+            ForgeMenu(model: model, pull: pull)
+            CheckItems()
             Divider()
             HoldActions(model: model, pull: pull)
         }

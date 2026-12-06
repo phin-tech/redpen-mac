@@ -33,7 +33,8 @@ import SwiftUI
 ///   `viewed <path|first>`, `review`, `cancel-review`, `post-review <summary>` (refused: a drive never posts),
 ///   `sheet-shot <png>`, `dismiss-alert`; checks `expect-files <n>`, `expect-viewed <n>`, `expect-note <n>
 ///   <ink|resolved|open|promoted|unpromoted…>`, `expect-draft <on lines> <in summary>`, `expect-sheet <shown|none>`,
-///   `expect-said <words>` (the sheet's or the alert's). The Changes menu follows the key window, which a hidden run hasn't, so these act on the
+///   `expect-said <words>` (the sheet's or the alert's).
+/// - On the Forge and Checks, in `DriverActions.swift`: `forge-…`, `checks-…` and their `expect-…` checks. The Changes menu follows the key window, which a hidden run hasn't, so these act on the
 ///   model as its items do.
 ///
 /// A slice of the app that needs a step adds a `case` to `run(_:_:)`; the rest of the file stays as it is.
@@ -232,6 +233,9 @@ struct Driver: NSViewRepresentable {
             case "adding-account":
                 model.preferences.addingAccount = true
                 try? await Task.sleep(for: .seconds(0.8))
+            case let word where word.hasPrefix("forge") || word.hasPrefix("expect-forge")
+                || word.hasPrefix("checks") || word.hasPrefix("expect-checks"):
+                return await forgeStep(word, rest, in: window)
             case let word where word.hasPrefix("agent-") || word.hasPrefix("expect-agent"):
                 return await agentStep(word, rest)
             case "quit":

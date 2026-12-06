@@ -44,12 +44,13 @@ extension Changes {
 
 /// Which of a pull request's parts the detail shows.
 enum PullShowing: String, CaseIterable {
-    case description, changes
+    case description, changes, checks
 
     var title: String {
         switch self {
         case .description: "Description"
         case .changes: "Changes"
+        case .checks: "Checks"
         }
     }
 }

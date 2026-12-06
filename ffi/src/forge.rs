@@ -37,6 +37,8 @@ pub struct CheckRow {
     pub said: String,
     pub url: Option<String>,
     pub output: String,
+    /// The GitHub Actions job it is, whose log `Core::check_log` reads; none for any other check.
+    pub job: Option<u64>,
 }
 
 fn failed(error: &anyhow::Error) -> FfiError {
@@ -197,6 +199,7 @@ impl Core {
                 said: check.said,
                 url: check.url,
                 output: check.output,
+                job: check.job,
             })
             .collect())
     }

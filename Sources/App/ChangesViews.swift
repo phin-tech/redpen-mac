@@ -131,6 +131,7 @@ struct PullView: View {
             switch model.reviewing.showing {
             case .description: PullDetail(model: model, pull: pull)
             case .changes: PullChanges(model: model, pull: pull)
+            case .checks: ChecksView(model: model, pull: pull)
             }
         }
         .toolbar {
@@ -139,7 +140,7 @@ struct PullView: View {
                     ForEach(PullShowing.allCases, id: \.self) { Text($0.title).tag($0) }
                 }
                 .pickerStyle(.segmented)
-                .help("Show the description (⇧⌘1) or the changes (⇧⌘2)")
+                .help("Show the description (⇧⌘1), the changes (⇧⌘2) or the checks (⌥⌘K)")
             }
         }
         .onChange(of: model.reviewing.showing, initial: true) { _, showing in
@@ -328,6 +329,10 @@ struct ReviewCommands: Commands {
                 .disabled(focus?.pullSelected != true)
             Button("Show Changes") { focus?.model.reviewing.showing = .changes }
                 .keyboardShortcut("2", modifiers: [.command, .shift])
+                .disabled(focus?.pullSelected != true)
+            // ⇧⌘3 would follow, but it's the Mac's screenshot.
+            Button("Show Checks") { focus?.model.reviewing.showing = .checks }
+                .keyboardShortcut("k", modifiers: [.command, .option])
                 .disabled(focus?.pullSelected != true)
             Divider()
             Button("Add Note") { focus?.model.reviewing.composeRequests += 1 }

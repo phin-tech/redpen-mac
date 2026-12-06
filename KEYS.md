@@ -19,6 +19,7 @@ one used twice.
 | ⌘⌫, or ⌫ in the list | Dismiss until something happens | foreground |
 | ⌘Z / ⇧⌘Z | Undo / Redo a Snooze or Dismiss | yes (through the undo manager) |
 | ⌥⌘I | Show the inspector (the tour) | yes |
+| ⌥⌘K | Show Checks (⇧⌘3 would follow ⇧⌘1/2, but it's the Mac's screenshot) | listed by `shortcuts`; acts through `@FocusedValue`, so foreground |
 | ⌃⌘S | Show or hide the sidebar | system |
 | n, Return | Note on the selected line of a diff | yes |
 | ⌘Return / Escape | Add the note / cancel it | yes |

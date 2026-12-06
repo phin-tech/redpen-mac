@@ -149,7 +149,7 @@ impl AgentSession {
 
 /// Where the agent works: this app's own, not the GPUI app's, since a Pi is given its MCP server in a file there,
 /// naming the data it's to read.
-fn agent_folder() -> Result<PathBuf, FfiError> {
+pub(crate) fn agent_folder() -> Result<PathBuf, FfiError> {
     let home = std::env::var_os("HOME").ok_or_else(|| FfiError::Other("No home folder.".into()))?;
     Ok(PathBuf::from(home).join("Library/Caches/tech.phin.redpen.native/agent"))
 }

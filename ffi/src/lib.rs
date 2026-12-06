@@ -13,13 +13,19 @@ use redpen_core::database::Database;
 mod accounts;
 mod actions;
 mod agent;
+mod cli;
 mod conversation;
 mod diff;
 mod forge;
 mod holds;
+mod hooks;
+mod hotkey;
+mod links;
 mod lists;
 mod local;
+mod logs;
 mod notes;
+mod open_with;
 mod prompts;
 mod queue;
 mod review;
@@ -29,15 +35,20 @@ mod tour;
 pub use accounts::{AccountRow, ForgeKind};
 pub use actions::{ForgeAction, MergeWay};
 pub use agent::{AgentEvent, AgentLine, AgentListener, AgentSession};
+pub use cli::{CliState, Installed, cli_state, install_command, install_skill};
 pub use conversation::{Said, SaidKind};
 pub use diff::{DiffFile, DiffLine, LineKind, Span, SpanKind, ignore_whitespace, parse_patch};
 pub use forge::{CheckRow, Progress, Refreshed};
 pub use holds::Snooze;
+pub use hotkey::{Hotkey, hotkey_from, read_hotkey};
+pub use links::{RedPenLink, link_scheme};
 pub use lists::{
     ExcludeSpan, FilterSuggestion, FilterToken, ReadFilter, SavedSearchRow, read_filter, read_when,
 };
 pub use local::LocalChanges;
+pub use logs::{LogLevel, LogSink, install_crash_reports, set_log_sink, unseen_crash_report};
 pub use notes::DiffNote;
+pub use open_with::{OpenWithRow, open_with_examples};
 pub use prompts::{AgentPrompt, PromptScope};
 pub use queue::{CheckState, PullLabel, PullRow, QueueSection, SectionKind};
 pub use review::{ForgeComment, NoteInk, RemovedNote, ReviewComment, ReviewDraft, ReviewVerdict};
@@ -64,6 +75,7 @@ pub struct Core {
     // A connection can move between threads but not be shared, and Swift calls from whichever thread it's on.
     database: Mutex<Database>,
     folder: PathBuf,
+    hooks: hooks::Hooks,
 }
 
 #[uniffi::export]
@@ -82,6 +94,7 @@ impl Core {
         Self {
             database: Mutex::new(database),
             folder,
+            hooks: hooks::Hooks::default(),
         }
     }
 

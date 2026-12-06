@@ -46,5 +46,7 @@ is a command's `key` there; add a key by adding it to its command.
 | ⌃⌥1 … ⌃⌥4 | Ink: Wrong, Consider, Note, House Note | `commands` holds it to its item |
 | ⌥⌘V | Mark File Viewed | `commands` holds it to its item |
 | ⌘Return | Review… (in the changes; Add the note while one's being written) | `commands` holds it to its item |
+| ⌃⇧1 … ⌃⇧9 | Open With your first nine commands (Pull Request › Open With) | `commands` holds it to its item; `shell-open-with` runs one |
+| ⌃⌥⌘Space | From any app: bring Red Pen Native forward (`hotkey` in the settings file, Settings › General; not a menu key) | registering a stand-in key and its handler are (`shell-hotkey-register`, `shell-hotkey-press`); a real press needs the foreground |
 
 "Foreground" rows are SwiftUI key handling, which needs the app active; they wait for a run Sam allows.

@@ -83,14 +83,15 @@ impl Core {
         Ok((pull, account))
     }
 
-    /// Keeps what each Account fetched, as the GPUI app's `Queue::take` does, less its Hooks and the repositories
-    /// Settings leaves out, which come with Settings.
+    /// Keeps what each Account fetched, as the GPUI app's `Queue::take` does, running the Hooks on what's new
+    /// (`hooks.rs`), less the repositories Settings leaves out, which come with Settings.
     fn take(
         &self,
         results: Vec<(Account, anyhow::Result<Vec<Pull>>)>,
     ) -> Result<Refreshed, FfiError> {
         let database = self.database();
         let first = database.seen()?.is_empty();
+        self.watch_from_cache(&database)?;
         let mut refreshed = Refreshed {
             fetched: 0,
             errors: vec![],
@@ -107,6 +108,7 @@ impl Core {
                             database.unpick(account.id, repo, *number)?;
                         }
                     }
+                    self.hooks_for_refresh(&database, account.id, &pulls)?;
                     database.cache_pulls(account.id, &pulls)?;
                     database.note_unseen(&pulls, first)?;
                     refreshed.fetched += u32::try_from(pulls.len()).unwrap_or(u32::MAX);

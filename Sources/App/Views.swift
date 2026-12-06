@@ -36,6 +36,7 @@ struct RootView: View {
                 }
                 .inspector(isPresented: Bindable(model.agent).shown) {
                     AgentPanel(model: model).inspectorColumnWidth(min: 300, ideal: 380, max: 600)
+                        .environment(\.openURL, OpenURLAction { model.around.handle($0, in: model) })
                 }
             }
         }

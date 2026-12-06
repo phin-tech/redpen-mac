@@ -166,7 +166,7 @@ struct SettingsWindow: View {
             AgentPane(preferences: preferences)
                 .tabItem { Label("Agent", systemImage: "sparkles") }
                 .tag(SettingsPane.agent)
-            ReviewingPane(preferences: preferences)
+            ReviewingPane(preferences: preferences, around: model.around)
                 .tabItem { Label("Reviewing", systemImage: "text.magnifyingglass") }
                 .tag(SettingsPane.reviewing)
         }
@@ -226,6 +226,8 @@ struct GeneralPane: View {
                     }
                 }
             }
+            HotkeySection(around: model.around)
+            CommandLineSection(around: model.around)
             ErrorFooter(preferences: preferences)
         }
         .formStyle(.grouped)
@@ -381,6 +383,7 @@ struct AgentPane: View {
 
 struct ReviewingPane: View {
     @Bindable var preferences: Preferences
+    let around: Around
     @State private var clones = ""
 
     var body: some View {
@@ -416,6 +419,8 @@ struct ReviewingPane: View {
                     ForEach(limited, id: \.self) { Text($0) }
                 }
             }
+            OpenWithSection(around: around)
+            HooksSection(around: around)
             ErrorFooter(preferences: preferences)
         }
         .formStyle(.grouped)

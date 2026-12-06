@@ -22,6 +22,13 @@ targets:
     sources:
       - Sources/App
       - path: Generated/redpen_ffi.swift
+    # The Info Xcode makes, with this app's link scheme: `redpen-native:`, since `redpen:` is the GPUI app's.
+    info:
+      path: Generated/Info.plist
+      properties:
+        CFBundleURLTypes:
+          - CFBundleURLName: tech.phin.redpen.native
+            CFBundleURLSchemes: [redpen-native]
     settings:
       base:
         PRODUCT_NAME: Red Pen Native

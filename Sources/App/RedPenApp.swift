@@ -12,6 +12,7 @@ struct RedPenApp: App {
                 .background(Driver(model: model))
                 .forgeActions(model)
                 .commandWindow(model)
+                .aroundTheWindow(model)
                 .task { await model.startRefreshing() }
         }
         .defaultSize(width: 1280, height: 800)
@@ -33,6 +34,7 @@ struct RedPenApp: App {
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillFinishLaunching(_ notification: Notification) {
+        Around.launching()
         // A capture run takes neither the Dock nor the focus.
         guard Driver.isDriving else { return }
         NSApp.setActivationPolicy(.accessory)
@@ -43,6 +45,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         CommandMenus.refreshBeforeKeys()
+    }
+
+    /// `redpen-native:` links (`AppAround.swift`).
+    func application(_ application: NSApplication, open urls: [URL]) {
+        Around.open(urls)
     }
 
     // The menu bar extra keeps the app open with no window, to bring one back on a pull request.

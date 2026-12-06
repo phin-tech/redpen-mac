@@ -8,10 +8,11 @@ struct RootView: View {
         NavigationSplitView(columnVisibility: $model.reviewing.columns) {
             Sidebar(model: model)
                 .navigationSplitViewColumnWidth(min: 180, ideal: 210, max: 300)
+                .guideTarget("sidebar")
         } content: {
-            QueueColumn(model: model)
+            QueueColumn(model: model).guideTarget("lists")
         } detail: {
-            DetailColumn(model: model)
+            DetailColumn(model: model).guideTarget("pull")
         }
         .toolbar {
             FetchStatus(model: model)
@@ -68,6 +69,8 @@ struct DetailColumn: View {
                         description: Text("Choose one from the list."))
                 }
             }
+            // Pull requests kept in tabs (`Tabs.swift`).
+            .safeAreaInset(edge: .top, spacing: 0) { TabStrip(model: model) }
             .inspector(isPresented: Bindable(model.agent).shown) {
                 AgentPanel(model: model).inspectorColumnWidth(min: 300, ideal: 380, max: 600)
                     .environment(\.openURL, OpenURLAction { model.around.handle($0, in: model) })
@@ -155,7 +158,7 @@ struct QueueList: View {
             return [NSItemProvider(object: pull.url as NSString)]
         }
         .navigationTitle(model.listTitle)
-        .navigationSubtitle(model.fetch.line ?? model.triage.said ?? "\(model.visibleSections.reduce(0) { $0 + $1.pulls.count }) pull requests")
+        .navigationSubtitle(model.fetch.line ?? model.triage.said ?? Self.counted(model.visibleSections.reduce(0) { $0 + $1.pulls.count }))
         .overlay {
             if let error = model.error {
                 ContentUnavailableView("Couldn’t Read the Lists", systemImage: "exclamationmark.triangle",
@@ -168,6 +171,9 @@ struct QueueList: View {
 }
 
 extension QueueList {
+    /// The subtitle's count, one or many.
+    static func counted(_ rows: Int) -> String { rows == 1 ? "1 pull request" : "\(rows) pull requests" }
+
     fileprivate func dismissSelected() {
         AppCommands.run("pull.dismiss", model)
     }

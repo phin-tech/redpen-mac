@@ -224,6 +224,7 @@ impl Core {
 impl Core {
     /// Does `action` to the pull request `key` names, on its Forge, as you. Says what was done.
     pub fn act(&self, key: String, action: ForgeAction) -> Result<String, FfiError> {
+        self.refuse_made_up()?;
         if let Some(why) = missing(&action) {
             return Err(FfiError::Other(why.into()));
         }
@@ -244,6 +245,7 @@ impl Core {
     /// Asks the Forge for the pull request `key` names as it is now and keeps it, or lets it go once it's merged or
     /// closed. Says which.
     pub fn refresh_pull(&self, key: String) -> Result<String, FfiError> {
+        self.refuse_made_up()?;
         let (pull, account) = self.pull_and_account(&key)?;
         // A picked one stays listed once it's closed or merged, with its state (`picks.rs`).
         if pull.picked {
@@ -262,6 +264,7 @@ impl Core {
         name: String,
         job: Option<u64>,
     ) -> Result<String, FfiError> {
+        self.refuse_made_up()?;
         let (pull, account) = self.pull_and_account(&key)?;
         let check = Check {
             name,

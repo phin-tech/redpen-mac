@@ -56,6 +56,8 @@ struct RowsLook: Equatable {
     /// Whether notes on removed lines are placed: not while only what's new is shown, whose old side is the commit
     /// last looked at rather than the base the notes were written against.
     var oldSideMarks = true
+    /// The text size, as a share of the standard (`Shell.swift`).
+    var textScale: CGFloat = 1
     /// How notes' words are set, which their rows are measured by.
     var noteStyle = NoteStyle(italic: true, font: "app", size: .same, inInk: false)
 }
@@ -79,7 +81,7 @@ extension AppModel {
     var rowsLook: RowsLook {
         RowsLook(split: diff.split, folds: changes?.look.wide != nil, wholeFiles: diff.wholeFiles,
                  hidden: diff.hidden, pinned: diff.pinned, oldSideMarks: changes?.look.sincePatch == nil,
-                 noteStyle: noting.style)
+                 textScale: NativeState.shared.stored.textSize, noteStyle: noting.style)
     }
 
     /// Parses what's shown again, composing every way it's shown: what's new or everything, whole files or not, and

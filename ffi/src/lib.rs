@@ -18,6 +18,7 @@ mod cli;
 mod conflicts;
 mod conversation;
 mod diff;
+mod examples;
 mod following;
 mod forge;
 mod holds;
@@ -109,6 +110,8 @@ pub struct Core {
     database: Mutex<Database>,
     folder: PathBuf,
     hooks: hooks::Hooks,
+    /// Whether it's over the made-up pull requests (`examples.rs`), which never reach a Forge.
+    made_up: bool,
 }
 
 #[uniffi::export]
@@ -128,6 +131,7 @@ impl Core {
             database: Mutex::new(database),
             folder,
             hooks: hooks::Hooks::default(),
+            made_up: false,
         }
     }
 

@@ -149,6 +149,7 @@ impl Core {
         head: String,
     ) -> Result<String, FfiError> {
         // The database isn't held while the Forge is asked.
+        self.refuse_made_up()?;
         let (pull, account) = self.pull_and_account(&key)?;
         redpen_forges::compare(&account, &pull, &base, &head)
             .map_err(|error| FfiError::Other(format!("{error:#}")))

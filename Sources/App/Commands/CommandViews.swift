@@ -19,6 +19,7 @@ struct AppCommandMenus: Commands {
         CommandMenu("Go") { CommandMenuContent(spot: .go, model: model) }
         CommandMenu("Ask") { CommandMenuContent(spot: .ask, model: model) }
         CommandMenu("Changes") { CommandMenuContent(spot: .changes, model: model) }
+        CommandGroup(replacing: .help) { CommandMenuContent(spot: .help, model: model) }
     }
 }
 
@@ -95,7 +96,8 @@ struct CommandItem: View {
 
     var body: some View {
         if command.isShown(context) {
-            let title = command.title(in: context)
+            // The English is the key in the String Catalog (`Localizable.xcstrings`), and shows with no translation.
+            let title = Bundle.main.localizedString(forKey: command.title(in: context), value: nil, table: nil)
             Group {
                 if let isOn = command.isOn {
                     Toggle(title, isOn: Binding(get: { isOn(context) }, set: { _ in command.perform(in: context) }))

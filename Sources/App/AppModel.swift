@@ -266,6 +266,8 @@ struct Engine: Sendable {
     /// The engine over the folder of data `REDPEN_DATA` names (`scripts/run` and the drives give a copy), or else
     /// Red Pen's own, `~/.config/redpen`, shared with the GPUI app. A scripted run never falls back to it.
     static func open() throws -> Engine? {
+        // The made-up pull requests, in memory (`Examples.swift`).
+        if Examples.running { return Engine(core: try Core.examples(folder: Examples.folder.path)) }
         let folder: String
         if let named = ProcessInfo.processInfo.environment["REDPEN_DATA"] {
             folder = named

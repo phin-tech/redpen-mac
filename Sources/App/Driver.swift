@@ -12,7 +12,7 @@ import SwiftUI
 /// - `hold <later|tomorrow|monday|dismiss>`: the selected pull request.
 /// - `undo`, `redo`: the window's.
 /// - `key <keys>`: typed into the window's focused view, a character at a time, or one named key (`return`,
-///   `escape`, `tab`, `delete`, `up`, `down`, `left`, `right`), after any of `ctrl-`, `opt-`, `shift-`, `cmd-`.
+///   `escape`, `tab`, `delete`, `space`, `up`, `down`, `left`, `right`), after any of `ctrl-`, `opt-`, `shift-`, `cmd-`.
 /// - `expect-rows <n>`, `expect-selected <key|none>`, `expect-notes <n>`: checks, said as `ok` or `FAILED` on stderr.
 /// - `focus <n>`: the focus to the `n`th table from the left (0 the sidebar). `shortcuts`: every menu key, failing on
 ///   one used twice.
@@ -53,6 +53,8 @@ import SwiftUI
 ///   `DriverShell.swift`: each starts `shell-`.
 /// - Rounds on Local Changes, in `DriverRounds.swift`: each starts `round-` or `expect-round`.
 /// - Conflicts in Local Changes' clone, in `DriverConflicts.swift`: each starts `conflicts-` or `expect-conflicts`.
+/// - Single keys, the leader menu, kept tabs, text size, Welcome and Help's tours, in `DriverUI.swift`: each starts
+///   `ui-` or `expect-ui-`.
 /// - On the Forge and Checks, in `DriverActions.swift`: `forge-…`, `checks-…` and their `expect-…` checks. The Changes menu follows the key window, which a hidden run hasn't, so these act on the
 ///   model as its items do.
 ///
@@ -91,7 +93,9 @@ struct Driver: NSViewRepresentable {
             if Driver.inForeground {
                 comeForward(window)
             } else {
+                // Every window off screen before it's drawn (DriverWindows), and this one kept there as SwiftUI resizes it.
                 Driver.keepOffScreen(window)
+                DriverWindows.install()
                 // Key within this app, so focused values reach the menus; the app itself stays in the background.
                 window.makeKey()
             }
@@ -294,6 +298,8 @@ struct Driver: NSViewRepresentable {
                 return await roundStep(word, rest, in: window)
             case let word where word.hasPrefix("live-"):
                 return await liveStep(word, rest)
+            case let word where word.hasPrefix("ui-") || word.hasPrefix("expect-ui-"):
+                return await uiStep(word, rest, in: window)
             case "quit":
                 return false
             default:
@@ -419,6 +425,7 @@ struct Driver: NSViewRepresentable {
             func function(_ scalar: Int) -> String { String(Character(UnicodeScalar(scalar)!)) }
             let named: [String: (String, UInt16)] = [
                 "return": ("\r", 36), "escape": ("\u{1b}", 53), "tab": ("\t", 48), "delete": ("\u{7f}", 51),
+                "space": (" ", 49),
                 "down": (function(NSDownArrowFunctionKey), 125), "up": (function(NSUpArrowFunctionKey), 126),
                 "left": (function(NSLeftArrowFunctionKey), 123), "right": (function(NSRightArrowFunctionKey), 124),
             ]
@@ -433,7 +440,10 @@ struct Driver: NSViewRepresentable {
                         windowNumber: window.windowNumber, context: nil, characters: characters,
                         charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code)
                     else { continue }
-                    if Driver.inForeground {
+                    if type == .keyDown && !equivalent && SingleKeys.route(event, in: window) {
+                        // Taken as the app's key monitor takes a keystroke, before any view has it (`SingleKeys`).
+                        say("\(keys) taken by the single keys")
+                    } else if Driver.inForeground {
                         // As a keystroke arrives: key equivalents (a sheet's Escape and Return, the menus) first.
                         NSApp.sendEvent(event)
                     } else if !equivalent {

@@ -382,6 +382,7 @@ impl Core {
         summary: String,
         verdict: ReviewVerdict,
     ) -> Result<String, FfiError> {
+        self.refuse_made_up()?;
         let (pull, account) = self.pull_and_account(&key)?;
         let notes = self.database().notes(&key, &pull.repo)?;
         let draft = draft(notes, &patch, &summary, verdict)?;

@@ -18,6 +18,8 @@ enum MenuSpot: String, CaseIterable {
     case go
     case ask
     case changes
+    /// Help, in place of the system's item, which has no help book to open.
+    case help
 
     /// The menu's title, as the palette shows where a command is.
     var title: String {
@@ -30,6 +32,7 @@ enum MenuSpot: String, CaseIterable {
         case .go: "Go"
         case .ask: "Ask"
         case .changes: "Changes"
+        case .help: "Help"
         }
     }
 

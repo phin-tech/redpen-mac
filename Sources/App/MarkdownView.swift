@@ -18,6 +18,8 @@ struct MarkdownView: View {
         }
         .textSelection(.enabled)
         .frame(maxWidth: .infinity, alignment: .leading)
+        // The Mac's text styles don't follow a size, so the text size chosen (`Shell.swift`) sets the body's.
+        .font(.system(size: 13 * NativeState.shared.stored.textSize))
     }
 }
 
@@ -83,7 +85,7 @@ private func inline(_ markup: Markup) -> AttributedString {
         interpretedSyntax: .inlineOnlyPreservingWhitespace, failurePolicy: .returnPartiallyParsedIfPossible)
     var text = (try? AttributedString(markdown: source, options: options)) ?? AttributedString(source)
     for run in text.runs where run.inlinePresentationIntent?.contains(.code) == true {
-        text[run.range].font = .body.monospaced()
+        // Monospaced at the size around it, which SwiftUI gives code by itself.
         text[run.range].backgroundColor = Color.secondary.opacity(0.12)
     }
     return text
@@ -91,13 +93,13 @@ private func inline(_ markup: Markup) -> AttributedString {
 
 private struct BlockView: View {
     let block: Block
+    private var scale: CGFloat { NativeState.shared.stored.textSize }
 
     var body: some View {
         switch block {
         case .heading(let level, let text):
             SwiftUI.Text(text)
-                .font(level == 1 ? .title2 : level == 2 ? .title3 : .headline)
-                .fontWeight(.semibold)
+                .font(.system(size: (level == 1 ? 17 : level == 2 ? 15 : 13) * scale, weight: .semibold))
                 .padding(.top, level <= 2 ? 6 : 2)
         case .paragraph(let text):
             SwiftUI.Text(text).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
@@ -136,7 +138,7 @@ private struct BlockView: View {
         case .code(_, let text):
             ScrollView(.horizontal) {
                 SwiftUI.Text(text)
-                    .font(.callout.monospaced())
+                    .font(.system(size: 12 * scale, design: .monospaced))
                     .padding(10)
             }
             .frame(maxWidth: .infinity, alignment: .leading)

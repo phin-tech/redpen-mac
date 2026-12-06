@@ -107,6 +107,7 @@ impl Core {
         account: i64,
         progress: Arc<dyn Progress>,
     ) -> Result<Refreshed, FfiError> {
+        self.refuse_made_up()?;
         let account = self.account(account)?;
         let known: Vec<Pull> = self
             .database()

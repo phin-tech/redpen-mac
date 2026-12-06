@@ -18,7 +18,13 @@ struct DiffView: NSViewRepresentable {
     var act: (_ action: NoteAction, _ note: DiffNote) -> Void = { _, _ in }
     var toggleViewed: (_ path: String) -> Void = { _ in }
 
-    func makeCoordinator() -> DiffController { DiffController() }
+    func makeCoordinator() -> DiffController {
+        let controller = DiffController()
+        // A new view starts from the moves already asked of an earlier one, rather than making the last one again.
+        controller.moves = moves
+        controller.composeRequests = composeRequests
+        return controller
+    }
 
     func makeNSView(context: Context) -> NSScrollView { context.coordinator.scrollView }
 

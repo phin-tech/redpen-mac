@@ -268,7 +268,12 @@ pub fn parse_patch(patch: &str) -> Vec<DiffFile> {
             .collect();
         workers
             .into_iter()
-            .flat_map(|worker| worker.join().unwrap_or_default())
+            // A worker that panicked would lose its files without a word, so its panic carries on here.
+            .flat_map(|worker| {
+                worker
+                    .join()
+                    .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+            })
             .collect()
     });
     done.sort_by_key(|(at, _)| *at);

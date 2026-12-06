@@ -54,15 +54,17 @@ func parseDiff(_ patch: String) -> [DiffFile] {
 }
 
 extension AppModel {
-    /// Hides or shows changes only to whitespace, reading the changes shown again.
+    /// Hides or shows changes only to whitespace, parsing the patch already read again: nothing is asked of git or
+    /// the Forge, and the notes, kept on the patch as it is, stay where they are.
     func setHidesWhitespace(_ hides: Bool) async {
         guard diff.hidesWhitespace != hides else { return }
         diff.hidesWhitespace = hides
-        if case .local(let folder) = destination {
-            await loadChanges(folder)
-        } else if showsPullChanges, let pull {
-            await loadPullChanges(pull)
-        }
+        guard let engine, let shown = changes else { return }
+        let files = sortedByFolder(await engine.parse(shown.subject.patch))
+        guard changes?.subject.key == shown.subject.key else { return }
+        loads += 1
+        changes?.files = files
+        changes?.version = loads
     }
 }
 

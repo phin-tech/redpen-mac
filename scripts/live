@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Drives the app against a real Forge, but only bender's sandbox on git.phin.tech: a new, empty data folder gets
+# bender's Account alone (`live-account`), and Forge calls open only once `live-check` has seen that. Never Sam's data.
+#
+#   scripts/live light "live-account; live-check; refresh; expect-rows 3; …"
+#
+# The token comes from ~/.config/bender/env by the environment, never an argument. `REDPEN_NO_BUILD=1` as for drive.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+appearance="${1:?light or dark}"
+steps="${2:?steps}"
+# shellcheck disable=SC1090
+source ~/.config/bender/env
+if [[ -n "${REDPEN_NO_BUILD:-}" ]]; then
+    binary="$PWD/build/Build/Products/Release/Red Pen Native.app/Contents/MacOS/Red Pen Native"
+else
+    binary="$(scripts/build)"
+fi
+folder="${REDPEN_LIVE_DATA:-$(mktemp -d)}"
+mkdir -p build/shots
+REDPEN_LIVE=1 REDPEN_LIVE_TOKEN="$FORGEJO_TOKEN" REDPEN_DATA="$folder" REDPEN_APPEARANCE="$appearance" \
+    REDPEN_STEPS="$steps" "$binary"

@@ -91,7 +91,7 @@ extension AppModel {
             if let file = checks.fixture {
                 let data = try Data(contentsOf: URL(filePath: file))
                 rows = try JSONDecoder().decode([CheckFixture].self, from: data).map(\.row)
-            } else if Driver.isDriving {
+            } else if Driver.refusesForge {
                 throw ReviewError("A driven run never asks the Forge: give it checks with checks-fixture first.")
             } else if let engine {
                 rows = try await engine.checks(pull.key)
@@ -118,7 +118,7 @@ extension AppModel {
             let log: String
             if let file = checks.logFixture {
                 log = try String(contentsOfFile: file, encoding: .utf8)
-            } else if Driver.isDriving {
+            } else if Driver.refusesForge {
                 throw ReviewError("A driven run never asks the Forge: give it a log with checks-log-fixture first.")
             } else if let engine {
                 log = try await engine.checkLog(key, row)

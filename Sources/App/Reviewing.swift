@@ -158,7 +158,7 @@ extension AppModel {
             let patch: String
             if let file = reviewing.patchFile {
                 patch = try String(contentsOfFile: file, encoding: .utf8)
-            } else if Driver.isDriving {
+            } else if Driver.refusesForge {
                 throw ReviewError("A driven run never asks the Forge: give it a patch with pull-patch first.")
             } else {
                 patch = try await engine.pullDiff(pull.key)
@@ -386,7 +386,7 @@ extension AppModel {
     /// Posts your review to the Forge, as you. A driven run never does: it may show the sheet and cancel it.
     func postReview(summary: String, verdict: ReviewVerdict) async {
         guard let engine, let subject = changes?.subject, let key = subject.pull, !reviewing.posting else { return }
-        if Driver.isDriving {
+        if Driver.refusesForge {
             reviewing.said = "A driven run never posts to a Forge."
             return
         }

@@ -70,10 +70,14 @@ struct Driver: NSViewRepresentable {
             guard let window, let steps = Driver.steps, !started else { return }
             started = true
             // Off every screen rather than see-through, so lists lay out as they do in a window you can see.
-            window.ignoresMouseEvents = true
-            window.setFrameOrigin(NSPoint(x: -20_000, y: -20_000))
-            // Key within this app, so focused values reach the menus; the app itself stays in the background.
-            window.makeKey()
+            if Driver.inForeground {
+                comeForward(window)
+            } else {
+                window.ignoresMouseEvents = true
+                window.setFrameOrigin(NSPoint(x: -20_000, y: -20_000))
+                // Key within this app, so focused values reach the menus; the app itself stays in the background.
+                window.makeKey()
+            }
             let parsed = steps.split(separator: ";").map {
                 $0.trimmingCharacters(in: .whitespaces).split(separator: " ", maxSplits: 1).map(String.init)
             }.filter { !$0.isEmpty }
@@ -136,7 +140,8 @@ struct Driver: NSViewRepresentable {
                 model.undoManager?.redo()
                 try? await Task.sleep(for: .seconds(0.5))
             case "key":
-                type(rest, in: window)
+                // In the foreground, keys go where a person's would: the key window, which may be a sheet.
+                type(rest, in: Driver.inForeground ? NSApp.keyWindow ?? window : window)
                 try? await Task.sleep(for: .seconds(0.3))
             case "expect-rows":
                 let rows = model.visibleSections.reduce(0) { $0 + $1.pulls.count }
@@ -241,6 +246,14 @@ struct Driver: NSViewRepresentable {
                 return await agentStep(word, rest)
             case let word where word.hasPrefix("lists-"):
                 return await listsStep(word, rest)
+            case "menu-dump":
+                return menuDump(rest)
+            case "app-state":
+                return appState()
+            case "expect-menu":
+                return expectMenu(rest)
+            case let word where word.hasPrefix("live-"):
+                return await liveStep(word, rest)
             case "quit":
                 return false
             default:
@@ -380,7 +393,10 @@ struct Driver: NSViewRepresentable {
                         windowNumber: window.windowNumber, context: nil, characters: characters,
                         charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code)
                     else { continue }
-                    if !equivalent {
+                    if Driver.inForeground {
+                        // As a keystroke arrives: key equivalents (a sheet's Escape and Return, the menus) first.
+                        NSApp.sendEvent(event)
+                    } else if !equivalent {
                         window.sendEvent(event)
                     } else if type == .keyDown {
                         let menu = NSApp.mainMenu?.performKeyEquivalent(with: event) == true

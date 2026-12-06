@@ -20,7 +20,7 @@ The verdicts here are my suggestions, not decisions.
 | 1.3 | Keep an Account to some organizations | core | Later | | |
 | 1.4 | Refresh every N minutes, and on demand, one or all | forges, app | Built (all) | | Timer from `refresh_minutes`, ⌘R Refresh, ⌥⌘R Read the Lists Again; spinner and error popover in the toolbar, the step in the subtitle (shot via `fetching`). Off in drives (`expect-refreshing no`); never run against a Forge here |
 | 1.5 | Follow repositories | core | Later | | |
-| 1.6 | Pick a pull request that asks nothing of you (⌘⇧O) | core, forges | Later | | |
+| 1.6 | Pick a pull request that asks nothing of you (⌘⇧O) | core, forges | Built | | File › Review a Pull Request… (⇧⌘O): a sheet filled from a copied address, errors in it; listed under Picked, closed or merged too with its state on the row and heading (`ffi/src/picks.rs`, states in `picked.toml`), kept through refreshes and Forge actions; Stop Reviewing un-picks; Reopen only for a closed one, Close/merges only for an open one. `ffi` tests; drive `pick-…` steps with made-up pulls; live on `sam-phinizy/redpen-sandbox`: picked #4 (closed) and #1 (merged), reopened #4 from the Forge menu. Return/Escape in the sheet need a foreground run |
 
 ## 2. Lists and triage
 

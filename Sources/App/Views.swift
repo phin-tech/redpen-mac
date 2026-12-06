@@ -102,6 +102,9 @@ struct QueueList: View {
             }
         }
         .listStyle(.inset)
+        // A List made with no rows keeps one line's height for rows that arrive later, as a first pick into empty
+        // lists does, so it's made again once it has some.
+        .id(model.visibleSections.isEmpty)
         .contextMenu(forSelectionType: String.self) { keys in
             // The Pull Request menu's commands, on the row clicked, which may not be the one selected.
             if let pull = model.sections.flatMap(\.pulls).first(where: { keys.contains($0.key) }) {

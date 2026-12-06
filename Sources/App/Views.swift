@@ -42,6 +42,7 @@ struct RootView: View {
         .focusedSceneValue(\.selectedPull, model.pull)
         .toolbar { FetchStatus(model: model) }
         .reviewFocus(model)
+        .checksFocus(model)
         .task { await model.reload() }
         .onAppear { model.undoManager = undoManager }
         .onChange(of: undoManager) { _, manager in model.undoManager = manager }
@@ -107,6 +108,7 @@ struct QueueList: View {
         .contextMenu(forSelectionType: String.self) { keys in
             if let pull = model.sections.flatMap(\.pulls).first(where: { keys.contains($0.key) }) {
                 PullActions(pull: pull)
+                ForgeMenu(model: model, pull: pull)
                 Divider()
                 HoldActions(model: model, pull: pull)
             }

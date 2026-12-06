@@ -10,6 +10,7 @@ struct RedPenApp: App {
             RootView(model: model)
                 .frame(minWidth: 900, minHeight: 500)
                 .background(Driver(model: model))
+                .forgeActions(model)
                 .task { await model.startRefreshing() }
         }
         .defaultSize(width: 1280, height: 800)

@@ -45,10 +45,10 @@ The verdicts here are my suggestions, not decisions.
 |---|---|---|---|---|---|
 | 3.1 | Description as Markdown | app | Core | Built: swift-markdown blocks; shots | A real Markdown view is needed: tables, images, code |
 | 3.2 | Conversation, with bots' comments hidden | core, forges | Core | Built: kept conversation, bots folded; shots (fresh fetch not run live) | |
-| 3.3 | Checks, each with its log | forges | Later | | |
+| 3.3 | Checks, each with its log | forges | Later | Built, never fetched live: a Checks segment (⌥⌘K), failing first with state icons, the selected one's output and its trimmed log on demand (Read Log); drive `checks-fixture`/`checks-log-fixture` feeds it, and an unfed driven run is refused; shots | `Core::fetch_checks`, `Core::check_log` (`trimmed_log`) |
 | 3.4 | Open in browser, copy link or branch | app | Core | Built: menu, Share; browser not opened in drives | Share menu |
-| 3.5 | Forge actions: comment, approve, request changes | forges | Core | | |
-| 3.6 | Forge actions: merge, auto-merge, update branch, close, reopen, draft, reviewers, labels | forges | Later | | |
+| 3.5 | Forge actions: comment, approve, request changes | forges | Core | Built, never posted live: Pull Request › On the Forge (and the row's menu), each a sheet; `Core::act` maps a flat `ForgeAction` (Rust-tested), Approve and Request Changes are reviews with no lines; drive opens, fills and sends each, refused as driven; shots | |
+| 3.6 | Forge actions: merge, auto-merge, update branch, close, reopen, draft, reviewers, labels | forges | Later | Built, never run live: merges confirmed in a `confirmationDialog`, Close/Reviewers/Labels in sheets, the rest at once; then `Core::refresh_pull` fetches that one again (a merged or closed one leaves the lists, Rust-tested). Drive: each confirmed or sent, refused as driven; shots | |
 | 3.7 | Tabs, kept between runs | core, app | Change? | | Native window tabs may be enough |
 
 ## 4. Changes (the diff)

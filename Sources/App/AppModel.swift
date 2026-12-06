@@ -79,6 +79,8 @@ final class AppModel {
     var jumpToLine: LinePlace?
     var showsTour = true
     var reviewing = Reviewing()
+    var forge = ForgeActing()
+    var checks = ChecksState()
     var error: String?
     var loading = false
     /// Whether the lists have been read once.

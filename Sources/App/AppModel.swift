@@ -115,6 +115,10 @@ final class AppModel {
     let noting = Noting()
     /// The app around the window: links, the shortcut, Open With, the command line (`AppAround.swift`).
     let around: Around
+    /// Rounds of feedback on Local Changes (`Rounds.swift`).
+    let rounds = RoundState()
+    /// The conflicts Local Changes' clone is stopped on (`Conflicts.swift`).
+    let conflicts = ConflictsModel()
 
     init() {
         var failure: String?

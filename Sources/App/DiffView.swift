@@ -1241,9 +1241,10 @@ final class NoteCell: NSView {
         if note.answers != nil {
             tags.append(note.posted ? "Posted" : "Draft, not on the Forge")
         } else if note.posted {
-            tags.append(note.kind == .house ? "Proposed" : "Posted")
+            // Local Changes' notes go to their agent in a Round, not to a Forge.
+            tags.append(note.local ? "Sent" : note.kind == .house ? "Proposed" : "Posted")
         } else if note.promoted {
-            tags.append("In Review")
+            tags.append(note.local ? "In Round" : "In Review")
         }
         if note.suggestion != nil { tags.append("Suggests a change") }
         if note.edited { tags.append("Edited") }

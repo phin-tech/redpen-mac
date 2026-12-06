@@ -51,6 +51,8 @@ import SwiftUI
 /// - Review a Pull Request…, in `DriverPicks.swift`: `pick-…` and `expect-pick…`.
 /// - The app around the window (links, the shortcut, Open With, Hooks, the command line, crash reports), in
 ///   `DriverShell.swift`: each starts `shell-`.
+/// - Rounds on Local Changes, in `DriverRounds.swift`: each starts `round-` or `expect-round`.
+/// - Conflicts in Local Changes' clone, in `DriverConflicts.swift`: each starts `conflicts-` or `expect-conflicts`.
 /// - On the Forge and Checks, in `DriverActions.swift`: `forge-…`, `checks-…` and their `expect-…` checks. The Changes menu follows the key window, which a hidden run hasn't, so these act on the
 ///   model as its items do.
 ///
@@ -89,8 +91,7 @@ struct Driver: NSViewRepresentable {
             if Driver.inForeground {
                 comeForward(window)
             } else {
-                window.ignoresMouseEvents = true
-                window.setFrameOrigin(NSPoint(x: -20_000, y: -20_000))
+                Driver.keepOffScreen(window)
                 // Key within this app, so focused values reach the menus; the app itself stays in the background.
                 window.makeKey()
             }
@@ -287,6 +288,10 @@ struct Driver: NSViewRepresentable {
                 return await pickStep(word, rest, in: window)
             case let word where word.hasPrefix("shell-"):
                 return await shellStep(word, rest, in: window)
+            case let word where word.hasPrefix("conflicts-") || word.hasPrefix("expect-conflicts"):
+                return await conflictsStep(word, rest, in: window)
+            case let word where word.hasPrefix("round-") || word.hasPrefix("expect-round"):
+                return await roundStep(word, rest, in: window)
             case let word where word.hasPrefix("live-"):
                 return await liveStep(word, rest)
             case "quit":

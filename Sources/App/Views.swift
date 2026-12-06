@@ -381,9 +381,13 @@ struct FileList: View {
     @Bindable var model: AppModel
 
     var body: some View {
-        FileTree(model: model)
-            .navigationTitle(model.changes?.subject.name ?? "Local Changes")
-            .navigationSubtitle(model.changes.map { "against \($0.subject.base)" } ?? "")
+        if model.conflicts.shown(in: model) {
+            ConflictList(model: model)
+        } else {
+            FileTree(model: model)
+                .navigationTitle(model.changes?.subject.name ?? "Local Changes")
+                .navigationSubtitle(model.changes.map { "against \($0.subject.base)" } ?? "")
+        }
     }
 }
 
@@ -392,7 +396,9 @@ struct ChangesDetail: View {
 
     var body: some View {
         Group {
-            if let changes = model.changes, let folder = changes.folder, model.destination == .local(folder) {
+            if model.conflicts.shown(in: model) {
+                ConflictsPane(model: model)
+            } else if let changes = model.changes, let folder = changes.folder, model.destination == .local(folder) {
                 if changes.files.isEmpty {
                     ContentUnavailableView("No Changes", systemImage: "checkmark",
                                            description: Text("This branch matches \(changes.subject.base)."))
@@ -412,6 +418,13 @@ struct ChangesDetail: View {
                 get: { model.showsTour }, set: { _ in AppCommands.run("changes.tour", model) }))
                 .help("Show or hide the agent's tour of these changes")
             CommandButton(id: "local.reload", model: model, title: "Reload", symbol: "arrow.clockwise")
+            CommandButton(id: "changes.review", model: model, title: "Send a Round", symbol: "paperplane")
+                .help("Send your notes to the agent writing these changes (⌘Return)")
+        }
+        .sheet(isPresented: Bindable(model.rounds).composing) { RoundSheet(model: model, round: model.rounds) }
+        // A clone stopped on a merge or a rebase shows its conflicts in place of its changes (`Conflicts.swift`).
+        .task(id: ConflictsRead(destination: model.destination, version: model.changes?.version)) {
+            if case .local(let folder) = model.destination { await model.readConflicts(folder) }
         }
     }
 }

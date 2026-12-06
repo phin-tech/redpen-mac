@@ -132,7 +132,7 @@ fn side(old_side: bool) -> Side {
 
 /// The notes a review on `subject` would take: promoted, not yet posted, and neither replies nor draft answers to the
 /// Forge's comments, which go to their own threads.
-fn promoted(notes: Vec<Note>) -> Vec<Note> {
+pub(crate) fn promoted(notes: Vec<Note>) -> Vec<Note> {
     notes
         .into_iter()
         .filter(|note| {

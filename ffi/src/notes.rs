@@ -19,8 +19,10 @@ pub struct DiffNote {
     pub resolved: bool,
     /// Waiting to go in your next review.
     pub promoted: bool,
-    /// Gone to the Forge in a review.
+    /// Gone to the Forge in a review, or to the agent in a Round.
     pub posted: bool,
+    /// On Local Changes, so it goes to their agent in a Round rather than to a Forge.
+    pub local: bool,
     /// The note this answers, which it's shown under.
     pub reply_to: Option<i64>,
     /// The Forge's number for the review comment this is a draft answer to.
@@ -42,6 +44,7 @@ impl Core {
         repo: String,
         patch: String,
     ) -> Result<Vec<DiffNote>, FfiError> {
+        let local = redpen_core::local::is_local(&subject);
         Ok(self
             .database()
             .notes(&subject, &repo)?
@@ -61,6 +64,7 @@ impl Core {
                     resolved: note.resolved.is_some(),
                     promoted: note.promoted,
                     posted: note.posted.is_some(),
+                    local,
                     reply_to: note.reply_to,
                     answers: note.answers,
                     suggestion: note.suggestion,

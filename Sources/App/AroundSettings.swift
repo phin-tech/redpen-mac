@@ -40,7 +40,7 @@ struct HotkeySection: View {
                     .foregroundStyle(.orange)
             }
         } footer: {
-            Text("A shortcut that works in any app. Red Pen reads the same setting, so only one of the two gets it.")
+            Text("A shortcut that works in any app. Red Pen reads the same setting, so with both open, change one.")
                 .foregroundStyle(.secondary)
         }
         .onDisappear(perform: stop)

@@ -86,7 +86,14 @@ impl Core {
 
     /// Starts watching from what was cached before a refresh keeps what it fetched, once, so what happened since the
     /// last fetch, even with the app closed, is news at the first refresh.
-    pub(crate) fn watch_from_cache(&self, database: &Database) -> Result<(), FfiError> {
+    /// What goes wrong is logged: Hooks never stop a refresh keeping what it fetched.
+    pub(crate) fn watch_from_cache(&self, database: &Database) {
+        if let Err(error) = self.try_watch_from_cache(database) {
+            log(LogLevel::Warning, format!("hooks aren't watching: {error}"));
+        }
+    }
+
+    fn try_watch_from_cache(&self, database: &Database) -> Result<(), FfiError> {
         let mut watch = self
             .hooks
             .watch
@@ -110,7 +117,13 @@ impl Core {
 
     /// Runs the hooks for what's new in `pulls`, the latest from `account`, before they're kept. A repository the
     /// settings leave out has news that's none of yours for now.
-    pub(crate) fn hooks_for_refresh(
+    pub(crate) fn hooks_for_refresh(&self, database: &Database, account: i64, pulls: &[Pull]) {
+        if let Err(error) = self.try_hooks_for_refresh(database, account, pulls) {
+            log(LogLevel::Warning, format!("no hooks run: {error}"));
+        }
+    }
+
+    fn try_hooks_for_refresh(
         &self,
         database: &Database,
         account: i64,
@@ -142,8 +155,15 @@ impl Core {
         Ok(())
     }
 
-    /// Runs the hooks for `event` on the pull request `key` names, which you've just held.
-    pub(crate) fn hooks_for(&self, event: &Event, key: &str) -> Result<(), FfiError> {
+    /// Runs the hooks for `event` on the pull request `key` names, which you've just held. What goes wrong is logged,
+    /// since the hold itself was made.
+    pub(crate) fn hooks_for(&self, event: &Event, key: &str) {
+        if let Err(error) = self.try_hooks_for(event, key) {
+            log(LogLevel::Warning, format!("no hooks run: {error}"));
+        }
+    }
+
+    fn try_hooks_for(&self, event: &Event, key: &str) -> Result<(), FfiError> {
         if !self.hooks.on.load(Ordering::Relaxed) {
             return Ok(());
         }
@@ -411,7 +431,7 @@ pub(crate) mod tests {
             database
                 .cache_pulls(id, std::slice::from_ref(&before))
                 .unwrap();
-            core.watch_from_cache(&database).unwrap();
+            core.watch_from_cache(&database);
         }
         assert_eq!(core.hooks_listed().unwrap(), 0);
         let marker = core.folder.join("ran");
@@ -432,15 +452,13 @@ pub(crate) mod tests {
             commit: None,
         }];
         // Off: noted, but nothing runs.
-        core.hooks_for_refresh(&core.database(), id, std::slice::from_ref(&reviewed))
-            .unwrap();
+        core.hooks_for_refresh(&core.database(), id, std::slice::from_ref(&reviewed));
         std::thread::sleep(Duration::from_millis(300));
         assert!(!marker.exists());
         // On, and reviewed again: news, and the hook runs.
         core.set_hooks_on(true);
         reviewed.reviews[0].at = Timestamp::now() + jiff::SignedDuration::from_secs(5);
-        core.hooks_for_refresh(&core.database(), id, std::slice::from_ref(&reviewed))
-            .unwrap();
+        core.hooks_for_refresh(&core.database(), id, std::slice::from_ref(&reviewed));
         for _ in 0..100 {
             if marker.exists() {
                 break;
@@ -456,7 +474,7 @@ pub(crate) mod tests {
         assert!(core.hooks_path().ends_with("hooks.toml"));
         std::fs::write(core.hooks_file(), "not toml [").unwrap();
         assert!(core.hooks_listed().is_err());
-        core.hooks_for(&Event::Dismissed, "1:acme/api#1").unwrap();
+        core.hooks_for(&Event::Dismissed, "1:acme/api#1");
     }
 
     #[test]

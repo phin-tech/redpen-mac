@@ -51,7 +51,8 @@ impl Core {
                 place,
             },
         )?;
-        self.hooks_for(&until.map_or(Event::Dismissed, Event::Snoozed), &key)
+        self.hooks_for(&until.map_or(Event::Dismissed, Event::Snoozed), &key);
+        Ok(())
     }
 
     /// Takes a Snooze or Dismiss off, as Undo does.

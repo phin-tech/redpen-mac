@@ -363,6 +363,8 @@ final class Around {
     /// Shows the changes of the pull request `key`, and waits for them. False, and said why, if they didn't come.
     private func showChanges(_ key: String, in model: AppModel) async -> Bool {
         select(key, in: model)
+        // An error left from before isn't this load's.
+        model.error = nil
         model.reviewing.showing = .changes
         for _ in 0..<300 where !(model.showsPullChanges && model.changes?.subject.pull == key) {
             if model.error != nil { break }

@@ -27,6 +27,7 @@ struct RedPenApp: App {
                     Text("No Pull Request Selected")
                 }
             }
+            ReviewCommands()
             CommandGroup(after: .toolbar) {
                 Button("Reload") { Task { await model.reload() } }
                     .keyboardShortcut("r")

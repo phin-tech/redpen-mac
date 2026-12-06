@@ -2,6 +2,7 @@
 
 use redpen_core::notes::{self, Ink, Lines, NewNote, Side};
 
+use crate::review::NoteInk;
 use crate::{Core, FfiError};
 
 #[derive(Debug, uniffi::Record)]
@@ -12,8 +13,14 @@ pub struct DiffNote {
     pub line: u32,
     pub old_side: bool,
     pub ink: String,
+    pub kind: NoteInk,
     pub body: String,
     pub by: String,
+    pub resolved: bool,
+    /// Waiting to go in your next review.
+    pub promoted: bool,
+    /// Gone to the Forge in a review.
+    pub posted: bool,
 }
 
 #[uniffi::export]
@@ -38,8 +45,12 @@ impl Core {
                     line: lines.end,
                     old_side: lines.side == Side::Old,
                     ink: note.ink.label().to_string(),
+                    kind: note.ink.into(),
                     body: note.body,
                     by: note.by,
+                    resolved: note.resolved.is_some(),
+                    promoted: note.promoted,
+                    posted: note.posted.is_some(),
                 })
             })
             .collect())

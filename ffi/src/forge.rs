@@ -66,7 +66,7 @@ fn step_said(host: &str, step: Step) -> String {
 
 impl Core {
     /// The pull request `key` names, as last fetched, and the Account it's under.
-    fn pull_and_account(&self, key: &str) -> Result<(Pull, Account), FfiError> {
+    pub(crate) fn pull_and_account(&self, key: &str) -> Result<(Pull, Account), FfiError> {
         let database = self.database();
         let pull = database
             .cached_pulls()?

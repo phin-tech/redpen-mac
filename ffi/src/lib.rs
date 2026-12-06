@@ -18,6 +18,7 @@ mod holds;
 mod local;
 mod notes;
 mod queue;
+mod review;
 mod tour;
 
 pub use agent::{AgentEvent, AgentLine, AgentListener, AgentSession};
@@ -28,6 +29,7 @@ pub use holds::Snooze;
 pub use local::LocalChanges;
 pub use notes::DiffNote;
 pub use queue::{CheckState, PullLabel, PullRow, QueueSection, SectionKind};
+pub use review::{ForgeComment, NoteInk, RemovedNote, ReviewComment, ReviewDraft, ReviewVerdict};
 pub use tour::{NodeChange, TourDiagram, TourEdge, TourNode, TourStop, TourView};
 
 uniffi::setup_scaffolding!();

@@ -57,7 +57,7 @@ The verdicts here are my suggestions, not decisions.
 |---|---|---|---|---|---|
 | 4.1 | Unified diff with syntax colours | app (kit) | Core | Rust only | **The main risk.** AppKit table |
 | 4.2 | Side by side | app (kit) | Later | | |
-| 4.3 | File list in folders; Viewed, folded and counted | core, app | Core | list only | |
+| 4.3 | File list in folders; Viewed, folded and counted | core, app | Built | list only | Sections by folder, a Viewed checkbox (⌥⌘V), folded in the diff, "n of N viewed". Checked: `viewed`, `expect-viewed`, undo; Rust tests on fingerprints |
 | 4.4 | Whole files around a change, from a local clone | core | Later | | |
 | 4.5 | Hide whitespace | core | Later | | |
 | 4.6 | What's new since you last looked (⇧S) | core | Later | | |
@@ -68,10 +68,10 @@ The verdicts here are my suggestions, not decisions.
 
 | # | Feature | Engine | Verdict | POC | Native Mac note |
 |---|---|---|---|---|---|
-| 5.1 | Notes on lines, which follow their code | core | Core | ✓ one line | |
-| 5.2 | Inks: Wrong, Consider, Note, House; replies, resolve, edit | core | Core | shown | |
-| 5.3 | Promote notes and post a review (⌘Return) | core, forges | Core | | Sheet |
-| 5.4 | Forge review comments on their lines; draft Answers | core, forges | Core | | |
+| 5.1 | Notes on lines, which follow their code | core | Built (pull requests too) | ✓ one line | Notes keyed by `PullRow.key` at `pull_head`. Checked: `pull-patch`, `show changes`, `note-in`, `expect-notes` |
+| 5.2 | Inks: Wrong, Consider, Note, House; replies, resolve, edit | core | Built, less replies and editing words | shown | Each ink its colour; ink chosen in the composer (⌃⌥1–4) and the Changes menu; resolve (⌥⌘R), delete (⌥⌘⌫, ⌫), undoable. Checked: `act`, `expect-note`, undo/redo; Rust tests |
+| 5.3 | Promote notes and post a review (⌘Return) | core, forges | Built, never posted live | | Sheet: verdict, summary, notes in it. `Core::post_review` wraps `redpen_forges::post_review`; what goes and on which lines is Rust-tested; a driven run refuses to post. Checked: `review`, `expect-draft`, `post-review` (refused), `cancel-review` |
+| 5.4 | Forge review comments on their lines; draft Answers | core, forges | Comments built; Answers Later | | Comments from the kept conversation, placed by their code: Rust-tested only, as the data copy has none |
 | 5.5 | Suggested changes | core | Later | | |
 | 5.6 | House note files from `docs/house-notes/` | core | Later | | |
 | 5.7 | Floating cards, or blocks under lines; note fonts and styles | app | Cut? | blocks | Pick one way, no styling settings |

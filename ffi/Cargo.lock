@@ -1291,6 +1291,7 @@ dependencies = [
  "jiff",
  "redpen-core",
  "redpen-forges",
+ "serde_json",
  "thiserror",
  "toml",
  "tree-sitter-bash",

@@ -41,6 +41,7 @@ struct RootView: View {
         }
         .toolbar { FetchStatus(model: model) }
         .listsSheets(model)
+        .triageSheets(model)
         .task { await model.reload() }
         .onAppear { model.undoManager = undoManager }
         .onChange(of: undoManager) { _, manager in model.undoManager = manager }
@@ -126,7 +127,7 @@ struct QueueList: View {
             return [NSItemProvider(object: pull.url as NSString)]
         }
         .navigationTitle(model.listTitle)
-        .navigationSubtitle(model.fetch.line ?? "\(model.visibleSections.reduce(0) { $0 + $1.pulls.count }) pull requests")
+        .navigationSubtitle(model.fetch.line ?? model.triage.said ?? "\(model.visibleSections.reduce(0) { $0 + $1.pulls.count }) pull requests")
         .overlay {
             if let error = model.error {
                 ContentUnavailableView("Couldn’t Read the Lists", systemImage: "exclamationmark.triangle",
@@ -175,6 +176,7 @@ struct PullRowView: View {
                         Text("\(pull.findings) Findings").font(.callout).foregroundStyle(.red)
                     }
                     ForEach(pull.labels.prefix(2), id: \.name) { LabelChip(label: $0) }
+                    RowTriage(pull: pull)
                 }
             }
         }
@@ -247,6 +249,7 @@ struct PullDetail: View {
                 if !pull.labels.isEmpty {
                     HStack { ForEach(pull.labels, id: \.name) { LabelChip(label: $0) } }
                 }
+                PullFacts(model: model, pull: pull)
                 Divider()
                 if pull.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     Text("No description.").foregroundStyle(.secondary)

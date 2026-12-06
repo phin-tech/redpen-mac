@@ -20,6 +20,9 @@ is a command's `key` there; add a key by adding it to its command.
 | ⌘C | Copy the selected pull request's link (in the list) | foreground |
 | ⌥⌘1 / 2 / 3 | Snooze 3 hours / until tomorrow / until Monday, the row selected when the key is pressed | foreground (`bug` drive in the report) |
 | ⌥⌘4 | Snooze Until… (calendar, presets, typed time) | foreground |
+| ⇧⌘R | Refresh This Pull Request (Pull Request menu) | `commands` holds it to its item; `lists2-refresh-pull` runs it on a fixture |
+| ⌃⌘M | Mark… (Pull Request › Mark) | `commands` holds it to its item; `lists2-marking` opens it |
+| ⇧⌥⌘↑ / ⇧⌥⌘↓ | Up / Down the Stack (Go menu) | `commands` holds it to its item; `lists2-stack` runs it |
 | ⌘⌫, or ⌫ in the list | Dismiss until something happens | not by a drive: the driver's ⌘⌫ reaches no menu item, hidden or in front (its Delete isn't matched to the item's backspace), so this wants a real keystroke |
 | ⌘Z / ⇧⌘Z | Undo / Redo a Snooze or Dismiss | yes (through the undo manager) |
 | ⌥⌘I | View › Show or Hide the Tour (the inspector, and the toolbar's Tour toggle) | yes |

@@ -84,7 +84,11 @@ final class Preferences {
 
     /// Asks the Forge whose `token` it is and keeps it in the Keychain. Gives what went wrong, or nil.
     func add(forge: ForgeKind, host: String, token: String) async -> String? {
-        await adding { try await $0.addAccount(forge, host, token) }
+        // What can be said without the Forge is said first, in a scripted run too.
+        if let engine {
+            do { _ = try await engine.checkAccount(forge, host, token) } catch { return said(error) }
+        }
+        return await adding { try await $0.addAccount(forge, host, token) }
     }
 
     /// Adds the GitHub account `gh` is signed in to.
@@ -101,7 +105,7 @@ final class Preferences {
             onAccountAdded()
             return nil
         } catch {
-            return "\(error)"
+            return said(error)
         }
     }
 
@@ -160,7 +164,7 @@ struct SettingsWindow: View {
             GeneralPane(preferences: preferences, model: model)
                 .tabItem { Label("General", systemImage: "gearshape") }
                 .tag(SettingsPane.general)
-            AccountsPane(preferences: preferences)
+            AccountsPane(preferences: preferences, model: model)
                 .tabItem { Label("Accounts", systemImage: "person.crop.circle") }
                 .tag(SettingsPane.accounts)
             AgentPane(preferences: preferences)
@@ -235,6 +239,7 @@ struct GeneralPane: View {
 
 struct AccountsPane: View {
     @Bindable var preferences: Preferences
+    let model: AppModel
     @State private var removing: AccountRow?
     @State private var selected: Int64?
 
@@ -262,6 +267,7 @@ struct AccountsPane: View {
                             .foregroundStyle(.secondary)
                         Button("Remove…") { removing = account }
                     }
+                    OrgsField(model: model, account: account)
                 }
             } header: {
                 Text("Accounts")
@@ -272,6 +278,7 @@ struct AccountsPane: View {
                         .keyboardShortcut("n")
                 }
             }
+            FollowingSection(model: model)
             ErrorFooter(preferences: preferences)
         }
         .formStyle(.grouped)
@@ -313,8 +320,14 @@ struct AddAccountSheet: View {
             } header: {
                 Text("Add an Account")
             } footer: {
-                Text("The token is checked with the Forge, then kept in your Keychain.")
-                    .foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("The token is checked with the Forge, then kept in your Keychain. A read-only token is enough "
+                        + "to see pull requests; acting on them from Red Pen needs one that can write.")
+                        .foregroundStyle(.secondary)
+                    if let page = tokenPage {
+                        Link("Make a token on \(page.host() ?? "the Forge")", destination: page)
+                    }
+                }
             }
             if let problem {
                 Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.red)
@@ -325,7 +338,7 @@ struct AddAccountSheet: View {
         .background(HiddenWhenDriving())
         .fixedSize(horizontal: false, vertical: true)
         .toolbar {
-            if forge == .gitHub {
+            if forge == .gitHub && !preferences.accounts.contains(where: \.throughGh) {
                 ToolbarItem(placement: .automatic) {
                     Button("Use gh’s Account") { run { await preferences.addThroughGh() } }
                         .disabled(working)
@@ -338,6 +351,16 @@ struct AddAccountSheet: View {
                 Button("Add") { run { await preferences.add(forge: forge, host: host, token: token) } }
                     .disabled(working || token.trimmingCharacters(in: .whitespaces).isEmpty)
             }
+        }
+    }
+
+    /// Where the Forge makes a token: GitHub's settings, or a Forgejo or Gitea host's applications page.
+    private var tokenPage: URL? {
+        let typed = host.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "https://", with: "")
+            .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        switch forge {
+        case .gitHub: return URL(string: "https://\(typed.isEmpty ? "github.com" : typed)/settings/tokens")
+        case .forgejo, .gitea: return typed.isEmpty ? nil : URL(string: "https://\(typed)/user/settings/applications")
         }
     }
 

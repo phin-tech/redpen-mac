@@ -15,15 +15,18 @@ mod actions;
 mod agent;
 mod conversation;
 mod diff;
+mod following;
 mod forge;
 mod holds;
 mod lists;
 mod local;
+mod marks;
 mod notes;
 mod prompts;
 mod queue;
 mod review;
 mod settings;
+mod stacks;
 mod tour;
 
 pub use accounts::{AccountRow, ForgeKind};
@@ -31,15 +34,17 @@ pub use actions::{ForgeAction, MergeWay};
 pub use agent::{AgentEvent, AgentLine, AgentListener, AgentSession};
 pub use conversation::{Said, SaidKind};
 pub use diff::{DiffFile, DiffLine, LineKind, Span, SpanKind, ignore_whitespace, parse_patch};
+pub use following::FollowRow;
 pub use forge::{CheckRow, Progress, Refreshed};
 pub use holds::Snooze;
 pub use lists::{
     ExcludeSpan, FilterSuggestion, FilterToken, ReadFilter, SavedSearchRow, read_filter, read_when,
 };
 pub use local::LocalChanges;
+pub use marks::read_mark;
 pub use notes::DiffNote;
 pub use prompts::{AgentPrompt, PromptScope};
-pub use queue::{CheckState, PullLabel, PullRow, QueueSection, SectionKind};
+pub use queue::{CheckState, PullLabel, PullMark, PullRow, PullStack, QueueSection, SectionKind};
 pub use review::{ForgeComment, NoteInk, RemovedNote, ReviewComment, ReviewDraft, ReviewVerdict};
 pub use settings::{AgentChoice, AgentOption, ExcludedRepo, SettingsRecord};
 pub use tour::{NodeChange, TourDiagram, TourEdge, TourNode, TourStop, TourView};

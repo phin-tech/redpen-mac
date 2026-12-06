@@ -189,7 +189,7 @@ fn failed(error: &anyhow::Error) -> FfiError {
 impl Core {
     /// Keeps `fresh`, the pull request `key` as its Forge has it now, or with none lets it go, as it's merged or
     /// closed. It stays picked or followed as it was, since the Forge's answer for one pull request can't say.
-    fn keep_refreshed(
+    pub(crate) fn keep_refreshed(
         &self,
         key: &str,
         old: &Pull,

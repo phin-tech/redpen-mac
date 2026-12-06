@@ -45,6 +45,10 @@ pub struct AccountRow {
     pub login: String,
     /// Its token is `gh`'s rather than one kept in the Keychain.
     pub through_gh: bool,
+    /// The organizations it brings pull requests from; none for every one.
+    pub orgs: Vec<String>,
+    /// The repositories it follows, as `owner/name`.
+    pub follows: Vec<String>,
 }
 
 /// The host an Account is added on, from what was typed: GitHub's when nothing was, and no scheme or trailing slash.
@@ -86,6 +90,21 @@ impl Core {
 
 #[uniffi::export]
 impl Core {
+    /// What Add Account asks before it asks the Forge: the host the Account would be on, as it's kept, or why it can't
+    /// be added as typed. Reaches nothing, so the sheet can say what's missing at once.
+    pub fn check_account(
+        &self,
+        forge: ForgeKind,
+        host: String,
+        token: String,
+    ) -> Result<String, FfiError> {
+        let host = host_for(forge, &host)?;
+        if token.trim().is_empty() {
+            return Err(FfiError::Other("Paste a token first.".into()));
+        }
+        Ok(host)
+    }
+
     /// Every Account, in the order they were added.
     pub fn accounts(&self) -> Result<Vec<AccountRow>, FfiError> {
         Ok(self
@@ -99,6 +118,8 @@ impl Core {
                 host: account.host,
                 login: account.login,
                 through_gh: account.token == TokenSource::Gh,
+                orgs: account.orgs,
+                follows: account.follows,
             })
             .collect())
     }
@@ -116,11 +137,8 @@ impl Core {
         host: String,
         token: String,
     ) -> Result<AccountRow, FfiError> {
-        let host = host_for(forge, &host)?;
+        let host = self.check_account(forge, host, token.clone())?;
         let token = token.trim();
-        if token.is_empty() {
-            return Err(FfiError::Other("Paste a token first.".into()));
-        }
         let login = redpen_forges::viewer(forge.into(), &host, token).map_err(|e| failed(&e))?;
         redpen_forges::token::save(&host, &login, token).map_err(|e| failed(&e))?;
         self.keep_account(forge.into(), &host, &login, TokenSource::Keychain)
@@ -239,6 +257,29 @@ mod tests {
             "git.example.com"
         );
         assert!(host_for(ForgeKind::Gitea, "").is_err());
+    }
+
+    #[test]
+    fn a_forgejo_or_gitea_account_is_checked_for_its_host_and_token_before_its_forge_is_asked() {
+        let core = Core::in_memory();
+        let no_host = core
+            .check_account(ForgeKind::Forgejo, String::new(), "t".into())
+            .unwrap_err();
+        assert!(no_host.to_string().contains("which host"));
+        assert_eq!(
+            core.check_account(
+                ForgeKind::Gitea,
+                "https://Gitea.Example.com/".into(),
+                " t ".into()
+            )
+            .unwrap(),
+            "gitea.example.com"
+        );
+        assert_eq!(
+            core.check_account(ForgeKind::GitHub, String::new(), "t".into())
+                .unwrap(),
+            "github.com"
+        );
     }
 
     #[test]

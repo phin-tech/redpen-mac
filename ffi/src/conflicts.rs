@@ -491,25 +491,6 @@ impl Core {
         Ok(Some(view(&state, proposals)))
     }
 
-    /// `path` in that clone as `choices` would leave it, to show before it's written.
-    pub fn resolved_file(
-        &self,
-        folder: String,
-        path: String,
-        choices: Vec<HunkChoice>,
-    ) -> Result<String, FfiError> {
-        let state = stopped(&folder)?;
-        let file = state
-            .file(&path)
-            .ok_or_else(|| FfiError::Other(format!("{path} isn't in conflict now.")))?;
-        resolve_text(
-            &path,
-            file.text.as_deref().unwrap_or(""),
-            &file.hunks,
-            &choices,
-        )
-    }
-
     /// Writes each of `resolutions` and stages it, so its file is no longer in conflict. Nothing is written if any of
     /// them can't be: a conflict without a choice, a file changed since it was read, or markers left in.
     pub fn stage_conflicts(
@@ -531,6 +512,8 @@ impl Core {
         message: Option<String>,
     ) -> Result<ConflictsStep, FfiError> {
         let state = stopped(&folder)?;
+        // Read before git moves HEAD, which mid-rebase is part of the key.
+        let key = key(&state);
         let (text_files, whole_files) = staged(&state, &resolutions)?;
         let outcome = conflicts::stage_and_continue(
             &state.root,
@@ -540,7 +523,7 @@ impl Core {
             message.as_deref(),
         )
         .map_err(failed)?;
-        self.database().clear_conflict_proposals(&key(&state))?;
+        self.database().clear_conflict_proposals(&key)?;
         Ok(match outcome {
             ContinueOutcome::Done => ConflictsStep::Done,
             ContinueOutcome::NextStep(_) => ConflictsStep::Next,
@@ -551,8 +534,9 @@ impl Core {
     /// Skips the commit a rebase, cherry-pick or revert is stopped on.
     pub fn skip_conflict_commit(&self, folder: String) -> Result<ConflictsStep, FfiError> {
         let state = stopped(&folder)?;
+        let key = key(&state);
         let outcome = conflicts::skip_operation(&state.root, &state.operation).map_err(failed)?;
-        self.database().clear_conflict_proposals(&key(&state))?;
+        self.database().clear_conflict_proposals(&key)?;
         Ok(match outcome {
             ContinueOutcome::Done => ConflictsStep::Done,
             ContinueOutcome::NextStep(_) => ConflictsStep::Next,
@@ -563,8 +547,9 @@ impl Core {
     /// Gives up the merge, rebase, cherry-pick or revert, putting the clone back as it was before it.
     pub fn abort_conflicts(&self, folder: String) -> Result<(), FfiError> {
         let state = stopped(&folder)?;
+        let key = key(&state);
         conflicts::abort_operation(&state.root, &state.operation).map_err(failed)?;
-        Ok(self.database().clear_conflict_proposals(&key(&state))?)
+        Ok(self.database().clear_conflict_proposals(&key)?)
     }
 
     /// Puts away the agent's proposal `id`, so it no longer shows on its conflict.
@@ -718,15 +703,9 @@ mod tests {
             pick(&go.hunks[0], HunkPick::Both, None),
             pick(&go.hunks[1], HunkPick::Custom, proposal.code.as_deref()),
         ];
-        let resolved = core
-            .resolved_file(name.clone(), "pool.go".into(), choices.clone())
-            .unwrap();
-        assert_eq!(
-            resolved,
-            pool(
-                "go work(size, lease)\n\tgo work(size, ctx)",
-                "wait(ctx, lease)"
-            )
+        let resolved = pool(
+            "go work(size, lease)\n\tgo work(size, ctx)",
+            "wait(ctx, lease)",
         );
 
         // Nothing's written while a conflict has no choice, or a file's changed since it was read.
@@ -757,23 +736,61 @@ mod tests {
                 .contains("<<<<<<<")
         );
 
+        // A file is written and staged on its own, and leaves the conflicts.
+        core.stage_conflicts(
+            name.clone(),
+            vec![FileResolution {
+                path: "pool.go".into(),
+                fingerprint: go.fingerprint.clone(),
+                hunks: choices,
+                whole: None,
+            }],
+        )
+        .unwrap();
+        assert_eq!(
+            std::fs::read_to_string(folder.join("pool.go")).unwrap(),
+            resolved
+        );
+        let left = core.conflicts(name.clone()).unwrap().unwrap();
+        let paths: Vec<_> = left.files.iter().map(|file| file.path.as_str()).collect();
+        assert_eq!(paths, ["notes.md"]);
+
+        // A proposal put away no longer shows.
+        redpen_mcp::command(
+            &core.database(),
+            &[
+                "propose-resolution",
+                &name,
+                "notes.md",
+                "0",
+                "keep_file",
+                "Keep the notes.",
+            ]
+            .map(str::to_string),
+        )
+        .unwrap();
+        let proposals = core.conflicts(name.clone()).unwrap().unwrap().proposals;
+        assert_eq!(proposals.len(), 1);
+        assert_eq!(proposals[0].hunk, None);
+        assert_eq!(proposals[0].pick, ProposalPick::KeepFile);
+        core.dismiss_conflict_proposal(proposals[0].id).unwrap();
+        assert!(
+            core.conflicts(name.clone())
+                .unwrap()
+                .unwrap()
+                .proposals
+                .is_empty()
+        );
+
         let step = core
             .continue_conflicts(
                 name.clone(),
-                vec![
-                    FileResolution {
-                        path: "pool.go".into(),
-                        fingerprint: go.fingerprint.clone(),
-                        hunks: choices,
-                        whole: None,
-                    },
-                    FileResolution {
-                        path: "notes.md".into(),
-                        fingerprint: shown.files[0].fingerprint.clone(),
-                        hunks: vec![],
-                        whole: Some(FilePick::DeleteFile),
-                    },
-                ],
+                vec![FileResolution {
+                    path: "notes.md".into(),
+                    fingerprint: left.files[0].fingerprint.clone(),
+                    hunks: vec![],
+                    whole: Some(FilePick::DeleteFile),
+                }],
                 None,
             )
             .unwrap();
@@ -859,6 +876,13 @@ mod tests {
             .continue_conflicts(name.clone(), resolutions, None)
             .unwrap();
         assert_eq!(step, ConflictsStep::Next);
+        // The first commit's proposals went with it, under the key it had then.
+        assert!(
+            core.database()
+                .conflict_proposals(&shown.key)
+                .unwrap()
+                .is_empty()
+        );
         let next = core
             .conflicts(name.clone())
             .unwrap()
@@ -866,9 +890,60 @@ mod tests {
         assert_eq!(next.heading, "Rebase · 2 of 2");
         assert!(next.proposals.is_empty());
 
+        redpen_mcp::command(
+            &core.database(),
+            &[
+                "propose-resolution",
+                &name,
+                "pool.go",
+                "0",
+                "current",
+                "Keep the context.",
+            ]
+            .map(str::to_string),
+        )
+        .unwrap();
+        assert_eq!(
+            core.conflicts(name.clone())
+                .unwrap()
+                .unwrap()
+                .proposals
+                .len(),
+            1
+        );
         core.abort_conflicts(name.clone()).unwrap();
         assert_eq!(core.conflicts(name).unwrap(), None);
         assert!(git(&folder, &["diff", "--quiet", "HEAD"]));
+        assert!(
+            core.database()
+                .conflict_proposals(&next.key)
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn a_rebases_commit_can_be_skipped_on_to_the_next() {
+        let core = scratch_core("conflicts-skip", "");
+        let folder = clone(&core, "skip");
+        assert!(!git(&folder, &["rebase", "main"]));
+        let name = folder.display().to_string();
+        let first = core.conflicts(name.clone()).unwrap().unwrap();
+        assert_eq!(first.heading, "Rebase · 1 of 2");
+
+        assert_eq!(
+            core.skip_conflict_commit(name.clone()).unwrap(),
+            ConflictsStep::Next
+        );
+        let next = core.conflicts(name.clone()).unwrap().unwrap();
+        assert_eq!(next.heading, "Rebase · 2 of 2");
+        assert_eq!(
+            core.skip_conflict_commit(name.clone()).unwrap(),
+            ConflictsStep::Done
+        );
+        assert_eq!(core.conflicts(name).unwrap(), None);
+        // Both of lease's commits skipped, it's main as it was.
+        assert!(git(&folder, &["diff", "--quiet", "main"]));
     }
 
     #[test]

@@ -52,7 +52,7 @@ extension AppModel {
     func roundDraft(summary: String, verdict: ReviewVerdict) async -> Result<RoundDraft, Error>? {
         guard let engine, let subject = changes?.subject, let folder = subject.folder else { return nil }
         do {
-            return .success(try await engine.roundDraft(folder, patch: subject.patch, summary: summary, verdict: verdict))
+            return .success(try await engine.roundDraft(folder, subject: subject.key, patch: subject.patch, summary: summary, verdict: verdict))
         } catch {
             return .failure(error)
         }
@@ -65,7 +65,7 @@ extension AppModel {
         round.sending = true
         defer { round.sending = false }
         do {
-            let id = try await engine.sendRound(folder, patch: subject.patch, summary: summary, verdict: verdict)
+            let id = try await engine.sendRound(folder, subject: subject.key, patch: subject.patch, summary: summary, verdict: verdict)
             round.sent = true
             round.said = "Sent. An agent running `redpen poll .` in the clone has it now; one that isn’t gets it "
                 + "when it does."
@@ -91,16 +91,16 @@ extension AppModel {
 }
 
 extension Engine {
-    @concurrent func roundDraft(_ folder: String, patch: String, summary: String, verdict: ReviewVerdict)
-        async throws -> RoundDraft
-    {
-        try core.roundDraft(folder: folder, patch: patch, summary: summary, verdict: verdict)
+    @concurrent func roundDraft(
+        _ folder: String, subject: String, patch: String, summary: String, verdict: ReviewVerdict
+    ) async throws -> RoundDraft {
+        try core.roundDraft(folder: folder, subject: subject, patch: patch, summary: summary, verdict: verdict)
     }
 
-    @concurrent func sendRound(_ folder: String, patch: String, summary: String, verdict: ReviewVerdict)
-        async throws -> Int64
-    {
-        try core.sendRound(folder: folder, patch: patch, summary: summary, verdict: verdict)
+    @concurrent func sendRound(
+        _ folder: String, subject: String, patch: String, summary: String, verdict: ReviewVerdict
+    ) async throws -> Int64 {
+        try core.sendRound(folder: folder, subject: subject, patch: patch, summary: summary, verdict: verdict)
     }
 }
 
@@ -130,8 +130,8 @@ struct RoundSheet: View {
                 .disabled(round.sent)
             preview
             if let said = round.said {
-                // Markdown, so the command it names reads as code.
-                Text(LocalizedStringKey(said)).font(.callout).foregroundStyle(round.sent ? Color.secondary : Color.red)
+                // The sent line is Markdown, so the command it names reads as code; an error is shown as it is.
+                Group { round.sent ? Text(LocalizedStringKey(said)) : Text(verbatim: said) }.font(.callout).foregroundStyle(round.sent ? Color.secondary : Color.red)
                     .fixedSize(horizontal: false, vertical: true)
             }
             footer

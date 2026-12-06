@@ -67,7 +67,8 @@ final class ConflictsModel {
     }
 
     /// Whether every conflict has something chosen, so the operation can go on.
-    var ready: Bool { view?.canContinue == true && !items.isEmpty && decided == items.count }
+    /// None left counts: once every file is staged, here or by hand, there's only going on.
+    var ready: Bool { view?.canContinue == true && decided == items.count }
 
     /// Takes in what the clone says now, keeping the choices for conflicts still there.
     func take(_ view: ConflictsView?, folder: String) {
@@ -190,7 +191,8 @@ extension AppModel {
         do {
             conflicts.take(try await engine.conflicts(folder), folder: folder)
         } catch {
-            conflicts.take(nil, folder: folder)
+            // A read that fails once, as the poll's may while git is busy, keeps what was shown and chosen.
+            if conflicts.folder != folder { conflicts.take(nil, folder: folder) }
             log("couldn't read the conflicts in \(folder): \(said(error))")
         }
     }

@@ -14,7 +14,8 @@ import AppKit
 /// - `conflicts-abort`: the abort confirmation's button.
 /// - `expect-conflicts <heading|none>`, `expect-conflicts-chosen <n of m>`, `expect-conflicts-proposals <n>`,
 ///   `expect-conflicts-focus <path> <n|file>`, `expect-conflicts-said <words>`, `expect-conflicts-file <path> <text>`
-///   (the file on disk holds it; `!text` that it doesn't), `expect-conflicts-dialog <shown|none>`.
+///   (the file on disk holds it; `!text` that it doesn't), `expect-conflicts-dialog <shown|none>`,
+///   `expect-conflicts-offscreen` (no window of the run, sheets and dialogs included, is on a screen).
 extension Driver.Probe {
     func conflictsStep(_ word: String, _ rest: String, in window: NSWindow) async -> Bool {
         let conflicts = model.conflicts
@@ -76,6 +77,15 @@ extension Driver.Probe {
             if absent { wanted.removeFirst() }
             let text = (try? String(contentsOfFile: "\(folder)/\(words[0])", encoding: .utf8)) ?? ""
             check(text.contains(wanted) != absent, "\(words[0]) is “\(text)”, expected \(rest)")
+        case "expect-conflicts-offscreen":
+            // Sam works beside the drives: no window, sheet or dialog of a hidden run may reach a screen.
+            // See-through windows count as off screen, as do zero-sized ones such as the status item's.
+            let shown = NSApp.windows.filter { window in
+                window.isVisible && window.alphaValue > 0 && window.frame.width > 0 && window.frame.height > 0
+                    && NSScreen.screens.contains { $0.frame.intersects(window.frame) }
+            }
+            check(shown.isEmpty || Driver.inForeground,
+                  "windows on screen: \(shown.map { "\($0.title) \($0.frame)" }), expected none")
         case "expect-conflicts-dialog":
             let shown = conflicts.confirmingAbort ? "shown" : "none"
             check(shown == rest, "abort dialog \(shown), expected \(rest)")

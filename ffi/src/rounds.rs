@@ -24,16 +24,25 @@ pub struct RoundDraft {
     pub moved: u32,
 }
 
-/// The round on the Local Changes checked out in `folder`: its key, and what the agent would read.
+/// The round on the Local Changes `subject` names, checked out in `folder`: its key, and what the agent would read.
 fn draft(
     core: &Core,
     folder: &str,
+    subject: &str,
     patch: &str,
     summary: &str,
     verdict: ReviewVerdict,
 ) -> Result<(String, RoundDraft), FfiError> {
     let checkout = Checkout::open(Path::new(folder))?;
     let key = checkout.key();
+    // `patch` is the branch that was read; another checked out since would get a round about the wrong changes.
+    if key != subject {
+        return Err(FfiError::Other(format!(
+            "{} has {} checked out now. Read the Local Changes again first.",
+            checkout.root.display(),
+            checkout.branch
+        )));
+    }
     let notes = core.database().notes(&key, &checkout.repo)?;
     let placed: Vec<(Note, Option<Lines>)> = promoted(notes)
         .into_iter()
@@ -66,16 +75,17 @@ fn draft(
 
 #[uniffi::export]
 impl Core {
-    /// The round `summary`, `verdict` and the notes promoted on the Local Changes in `folder` would make, on `patch`'s
+    /// The round `summary`, `verdict` and the notes promoted on the Local Changes `subject` in `folder` would make, on `patch`'s
     /// lines, as the agent will read it. Copy as Prompt gives this to an agent that doesn't poll.
     pub fn round_draft(
         &self,
         folder: String,
+        subject: String,
         patch: String,
         summary: String,
         verdict: ReviewVerdict,
     ) -> Result<RoundDraft, FfiError> {
-        Ok(draft(self, &folder, &patch, &summary, verdict)?.1)
+        Ok(draft(self, &folder, &subject, &patch, &summary, verdict)?.1)
     }
 
     /// Sends that round: kept for `redpen poll` in the clone to hand over, its notes noted as sent in it, so they leave
@@ -83,11 +93,12 @@ impl Core {
     pub fn send_round(
         &self,
         folder: String,
+        subject: String,
         patch: String,
         summary: String,
         verdict: ReviewVerdict,
     ) -> Result<i64, FfiError> {
-        let (key, round) = draft(self, &folder, &patch, &summary, verdict)?;
+        let (key, round) = draft(self, &folder, &subject, &patch, &summary, verdict)?;
         let database = self.database();
         let id = database.send_round(&key, verdict.into(), &round.text)?;
         database.posted_notes(&round.notes, &format!("{ROUND_LINK}{id}"))?;
@@ -177,6 +188,7 @@ mod tests {
         let draft = core
             .round_draft(
                 folder_name.clone(),
+                local.key.clone(),
                 patch.clone(),
                 "Release it first.".into(),
                 ReviewVerdict::RequestChanges,
@@ -197,6 +209,7 @@ mod tests {
         let id = core
             .send_round(
                 folder_name.clone(),
+                local.key.clone(),
                 patch.clone(),
                 "Release it first.".into(),
                 ReviewVerdict::RequestChanges,
@@ -215,16 +228,40 @@ mod tests {
             Some(format!("redpen:round/{id}").as_str())
         );
         assert!(!kept.promoted);
-        let next = core.round_draft(folder_name, patch, String::new(), ReviewVerdict::Comment);
+        let next = core.round_draft(
+            folder_name.clone(),
+            local.key.clone(),
+            patch.clone(),
+            String::new(),
+            ReviewVerdict::Comment,
+        );
         assert!(matches!(next, Err(FfiError::Other(_))));
+
+        // Another branch checked out since the changes were read gets no round meant for this one.
+        git(&folder, &["checkout", "-qb", "other"]);
+        let elsewhere = core.send_round(
+            folder_name,
+            local.key,
+            patch,
+            String::new(),
+            ReviewVerdict::Approve,
+        );
+        assert!(
+            matches!(elsewhere, Err(FfiError::Other(said)) if said.contains("other checked out"))
+        );
     }
 
     #[test]
     fn saying_local_changes_look_good_needs_no_words_and_tells_the_agent_to_stop() {
         let core = scratch_core("rounds-good", "");
         let (folder, patch) = clone(&core);
+        let key = core
+            .local_changes(folder.display().to_string())
+            .unwrap()
+            .key;
         core.send_round(
             folder.display().to_string(),
+            key,
             patch,
             String::new(),
             ReviewVerdict::Approve,

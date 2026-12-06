@@ -97,6 +97,11 @@ struct ConflictsPane: View {
             if let view = conflicts.view {
                 ConflictsBar(model: model, view: view)
                 Divider()
+                if conflicts.items.isEmpty {
+                    ContentUnavailableView(
+                        "Everything’s Staged", systemImage: "checkmark.circle",
+                        description: Text("Nothing’s left in conflict. \(view.continueTitle) to go on."))
+                }
                 ScrollView {
                     if let item = conflicts.current {
                         ConflictPage(model: model, view: view, item: item)

@@ -1,7 +1,7 @@
 //! Snooze and Dismiss, and taking them off.
 
 use jiff::Timestamp;
-use redpen_core::{Hold, SnoozeFor};
+use redpen_core::{Event, Hold, SnoozeFor};
 
 use crate::{Core, FfiError};
 
@@ -43,14 +43,16 @@ impl Core {
             Some(Snooze::Tomorrow) => Some(SnoozeFor::Tomorrow.until(&now)),
             Some(Snooze::Monday) => Some(SnoozeFor::Monday.until(&now)),
         };
-        Ok(self.database().hold(
+        self.database().hold(
             &key,
             &Hold {
                 until,
                 since: Timestamp::now(),
                 place,
             },
-        )?)
+        )?;
+        self.hooks_for(&until.map_or(Event::Dismissed, Event::Snoozed), &key);
+        Ok(())
     }
 
     /// Takes a Snooze or Dismiss off, as Undo does.

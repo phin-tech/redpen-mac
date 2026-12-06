@@ -109,6 +109,8 @@ final class AppModel {
     let diff = DiffState()
     /// Marks, stacks, following and refreshing one (`Triage.swift`).
     let triage = TriageState()
+    /// The app around the window: links, the shortcut, Open With, the command line (`AppAround.swift`).
+    let around: Around
 
     init() {
         var failure: String?
@@ -120,6 +122,7 @@ final class AppModel {
         }
         preferences = Preferences(engine: engine)
         agent = AgentModel(engine: engine)
+        around = Around(engine: engine)
         error = failure
         agent.wire(to: self)
     }
@@ -244,6 +247,7 @@ final class AppModel {
 
     func log(_ message: String) {
         FileHandle.standardError.write(Data("\(message)\n".utf8))
+        AppLog.shared.info(message)
     }
 }
 

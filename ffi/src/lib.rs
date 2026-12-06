@@ -14,15 +14,21 @@ mod accounts;
 mod actions;
 mod agent;
 mod agent_settings;
+mod cli;
 mod conversation;
 mod diff;
 mod following;
 mod forge;
 mod holds;
+mod hooks;
+mod hotkey;
+mod links;
 mod lists;
 mod local;
+mod logs;
 mod marks;
 mod notes;
+mod open_with;
 mod picks;
 mod prompts;
 mod queue;
@@ -42,17 +48,22 @@ pub use agent_settings::{
     AgentSetup, ChosenModel, FoundApp, McpServerRow, OfferedChoice, OfferedKind, OfferedSetting,
     SpecialistRow, SpecialistsPlan,
 };
+pub use cli::{CliState, Installed, cli_state, install_command, install_skill};
 pub use conversation::{Said, SaidKind};
 pub use diff::{DiffFile, DiffLine, LineKind, Span, SpanKind, ignore_whitespace, parse_patch};
 pub use following::FollowRow;
 pub use forge::{CheckRow, Progress, Refreshed};
 pub use holds::Snooze;
+pub use hotkey::{Hotkey, hotkey_from, read_hotkey};
+pub use links::{RedPenLink, link_scheme};
 pub use lists::{
     ExcludeSpan, FilterSuggestion, FilterToken, ReadFilter, SavedSearchRow, read_filter, read_when,
 };
 pub use local::LocalChanges;
+pub use logs::{LogLevel, LogSink, install_crash_reports, set_log_sink, unseen_crash_report};
 pub use marks::read_mark;
 pub use notes::DiffNote;
+pub use open_with::{OpenWithRow, open_with_examples};
 pub use picks::{PullState, names_pull};
 pub use prompts::{AgentPrompt, PromptScope};
 pub use queue::{CheckState, PullLabel, PullMark, PullRow, PullStack, QueueSection, SectionKind};
@@ -84,6 +95,7 @@ pub struct Core {
     // A connection can move between threads but not be shared, and Swift calls from whichever thread it's on.
     database: Mutex<Database>,
     folder: PathBuf,
+    hooks: hooks::Hooks,
 }
 
 #[uniffi::export]
@@ -102,6 +114,7 @@ impl Core {
         Self {
             database: Mutex::new(database),
             folder,
+            hooks: hooks::Hooks::default(),
         }
     }
 

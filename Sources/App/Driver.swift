@@ -47,6 +47,8 @@ import SwiftUI
 ///   `expect-command`, `palette…` and `expect-palette…`. `key` brings the menus up to date before a key equivalent, as
 ///   the app does.
 /// - Review a Pull Request…, in `DriverPicks.swift`: `pick-…` and `expect-pick…`.
+/// - The app around the window (links, the shortcut, Open With, Hooks, the command line, crash reports), in
+///   `DriverShell.swift`: each starts `shell-`.
 /// - On the Forge and Checks, in `DriverActions.swift`: `forge-…`, `checks-…` and their `expect-…` checks. The Changes menu follows the key window, which a hidden run hasn't, so these act on the
 ///   model as its items do.
 ///
@@ -279,6 +281,8 @@ struct Driver: NSViewRepresentable {
                 return expectMenu(rest)
             case let word where word.hasPrefix("pick-") || word.hasPrefix("expect-pick"):
                 return await pickStep(word, rest, in: window)
+            case let word where word.hasPrefix("shell-"):
+                return await shellStep(word, rest, in: window)
             case let word where word.hasPrefix("live-"):
                 return await liveStep(word, rest)
             case "quit":

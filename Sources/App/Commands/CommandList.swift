@@ -9,7 +9,8 @@ import SwiftUI
 /// context it's given, never in anything kept from when the menu was drawn.
 @MainActor
 enum AppCommands {
-    static let all: [AppCommand] = app + file + edit + viewTop + view + pullRequest + pullRequestTriage + go + ask
+    static let all: [AppCommand] =
+        app + aroundApp + file + edit + viewTop + view + pullRequest + pullRequestTriage + openWith + go + ask
         + changes
 
     static func command(_ id: String) -> AppCommand? { byID[id] }
@@ -374,6 +375,7 @@ enum AppCommands {
     static let submenuSymbols = [
         "On the Forge": "arrow.up.forward.square", "Snooze": "moon.zzz", "Exclude the Repository": "eye.slash",
         "Mark": "tag", "Stack": "square.stack.3d.up",
+        "Open With": "arrow.up.forward.app",
     ]
 
     // MARK: Changes

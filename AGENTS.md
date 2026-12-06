@@ -38,6 +38,10 @@ file it adds only what wires it in (a `mod` line, a re-export, an `Engine` metho
 files (`lib.rs`, `AppModel.swift`, `Views.swift`, `RedPenApp.swift`, `project.yml`) change in the smallest way that
 works, so slices merge cleanly.
 
+- Driver steps go in a file of the slice's own (`Driver<Area>.swift`, as `DriverAgent.swift`), reached from
+  `Driver.run` by one `case` on a prefix.
+- Keys: `KEYS.md` lists every key in use. Take free ones, add yours there, and put `shortcuts` in a drive, which
+  fails on a key used twice.
 - Rust: `cargo fmt`, `cargo clippy --all-targets` with nothing reported, and a test for every exported call against
   `Core::in_memory()`, named as a sentence saying what it does.
 - Swift 6, strict concurrency. Native parts first: `List`, `Table`, `.searchable`, `.inspector`, `Settings`,

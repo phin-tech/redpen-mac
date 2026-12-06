@@ -148,6 +148,9 @@
     "Edit" : {
       "extractionState" : "manual"
     },
+    "Edit Note…" : {
+      "extractionState" : "manual"
+    },
     "Everything" : {
       "extractionState" : "manual"
     },
@@ -355,6 +358,9 @@
     "Prompt 9 about the Pull Request" : {
       "extractionState" : "manual"
     },
+    "Propose as a House Note File" : {
+      "extractionState" : "manual"
+    },
     "Pull Request" : {
       "extractionState" : "manual"
     },
@@ -386,6 +392,9 @@
       "extractionState" : "manual"
     },
     "Reopen" : {
+      "extractionState" : "manual"
+    },
+    "Reply…" : {
       "extractionState" : "manual"
     },
     "Request Changes…" : {
@@ -506,6 +515,9 @@
       "extractionState" : "manual"
     },
     "Stop the Specialists" : {
+      "extractionState" : "manual"
+    },
+    "Suggest a Change…" : {
       "extractionState" : "manual"
     },
     "Switch between This Pull Request and All" : {

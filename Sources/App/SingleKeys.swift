@@ -77,8 +77,9 @@ enum SingleKeys {
         Binding(keys: "a", command: "agent.ask", places: diff),
     ] + (1...9).map { Binding(keys: "g \($0)", command: "open.with-\($0)", places: lists) }
 
-    /// The keys the diff keeps for itself (`DiffTable.keyDown`): moving, noting, What's New, Delete and Escape.
-    static let diffOwn: Set<String> = ["j", "k", "J", "K", "n", "S"]
+    /// The keys the diff keeps for itself (`DiffTable.keyDown`): moving, noting, replying to and editing a note,
+    /// What's New, Delete and Escape.
+    static let diffOwn: Set<String> = ["j", "k", "J", "K", "n", "S", "r", "E"]
 
     /// What's typed so far of a sequence (`s` of `s l`), and the leader menu's state.
     static let state = KeyState()

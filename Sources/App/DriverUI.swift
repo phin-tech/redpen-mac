@@ -42,7 +42,8 @@ extension Driver.Probe {
             say("first responder \(window.firstResponder.map { String(describing: type(of: $0)) } ?? "none")")
         case "expect-ui-place":
             let place = SingleKeys.place(in: window).map { "\($0)" } ?? "none"
-            check(place == rest, "keys act in \(place), expected \(rest)")
+            check(place == rest, "keys act in \(place), expected \(rest) (focus on "
+                + "\(window.firstResponder.map { "\(type(of: $0))" } ?? "nothing"))")
         case "expect-ui-row":
             let keys = model.visibleSections.flatMap(\.pulls).map(\.key)
             let row = model.selectedPull.flatMap { keys.firstIndex(of: $0) }.map { "\($0 + 1)" } ?? "none"

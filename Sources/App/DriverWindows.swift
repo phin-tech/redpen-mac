@@ -44,6 +44,9 @@ enum DriverWindows {
         guard !Driver.inForeground, window.level < .statusBar,
               !String(describing: type(of: window)).contains("StatusBar") else { return }
         guard NSScreen.screens.contains(where: { $0.frame.intersects(window.frame) }) else { return }
+        // Already see-through and as far off as macOS lets it go: left alone, so a window being worked in isn't
+        // moved again with every pass.
+        if window.alphaValue == 0 && window.frame.minX < -1_000 { return }
         if window.attachedSheet == nil, window.sheetParent == nil, !(window is NSPanel) || window.parent == nil {
             window.alphaValue = 0
         }

@@ -19,7 +19,7 @@
   },
   "stops": [
     {"chapter": "Recording", "path": "crates/app/src/screenshot.rs",
-     "lines": {"side": "new", "start": 9, "end": 13},
+     "lines": {"side": "new", "start": 11, "end": 15},
      "code": "struct Recorder {\n    dir: PathBuf,\n    frames: usize,\n    events: Vec<String>,\n}",
      "title": "The recorder", "body": "Keeps where frames go and what was done on which frame.",
      "watch_out": "`new` panics if the folder can't be made."},
@@ -28,7 +28,7 @@
      "code": "    pub edited: bool,",
      "title": "Edited notes", "body": "A note says whether its words were changed after it was written."},
     {"chapter": "Recording", "path": "justfile",
-     "lines": {"side": "new", "start": 42, "end": 44},
+     "lines": {"side": "new", "start": 41, "end": 43},
      "code": "record name=\"clip\" appearance=\"dark\":\n    @mkdir -p \"${CARGO_TARGET_DIR:-target}/recordings\"\n    rm -rf \"${CARGO_TARGET_DIR:-target}/recordings/{{name}}\"",
      "title": "just record", "body": "Runs the capture build with `REDPEN_RECORD` set."}
   ]

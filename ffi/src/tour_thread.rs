@@ -2,6 +2,7 @@
 //! conversation, and the agent answers with `tour_reply`, which its MCP server, another process, keeps in the
 //! database. The thread goes with its tour.
 
+use redpen_core::notes::{self, Side};
 use redpen_core::tours::{Diagram, NewTour, Stop};
 
 use crate::{Core, FfiError};
@@ -48,11 +49,13 @@ impl Core {
     }
 
     /// The message that asks the agent `question` about stop `stop` (from zero) of the tour of `subject` made at
-    /// `head`, as the GPUI app words it, with the stop's lines quoted, and how to answer.
+    /// `head`, as the GPUI app words it, with the stop's lines quoted, and how to answer. Its lines are where its code
+    /// is now in `patch`, as the tour panel shows them, so the agent is asked about the lines you see.
     pub fn tour_question(
         &self,
         subject: String,
         head: String,
+        patch: String,
         stop: u32,
         question: String,
     ) -> Result<String, FfiError> {
@@ -61,10 +64,14 @@ impl Core {
             .tour(&subject, &head)?
             .ok_or_else(|| FfiError::Other("The tour is gone: new commits ended it.".into()))?;
         let at = stop as usize;
-        let place = tour
+        let mut place = tour
             .stops
             .get(at)
+            .cloned()
             .ok_or_else(|| FfiError::Other(format!("The tour has no stop {}.", at + 1)))?;
+        let side = place.lines.map_or(Side::New, |lines| lines.side);
+        let now = notes::lines_of(&patch, &place.path, side);
+        place.lines = notes::find(&place.code, place.lines, side, &now).or(place.lines);
         let quoted = match place.code.trim_end() {
             "" => String::new(),
             code => format!("```\n{code}\n```\n"),
@@ -139,6 +146,7 @@ impl Core {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::validate::tests::PATCH;
 
     const TOUR: &str = r#"{"title": "Pools", "summary": "Adds a pool.",
         "stops": [{"path": "src/pool.rs", "lines": {"side": "new", "start": 2, "end": 2},
@@ -181,6 +189,7 @@ mod tests {
             .tour_question(
                 "acme/api#7".into(),
                 "abc".into(),
+                PATCH.into(),
                 0,
                 "Why not an enum?".into(),
             )
@@ -191,9 +200,33 @@ mod tests {
              (Answer with tour_reply, stop 1.)"
         );
         assert!(
-            core.tour_question("acme/api#7".into(), "def".into(), 0, "?".into())
-                .is_err()
+            core.tour_question(
+                "acme/api#7".into(),
+                "def".into(),
+                PATCH.into(),
+                0,
+                "?".into()
+            )
+            .is_err()
         );
+    }
+
+    #[test]
+    fn a_question_names_the_lines_where_the_stops_code_is_now() {
+        let core = Core::in_memory();
+        let moved = TOUR.replace("\"start\": 2, \"end\": 2", "\"start\": 5, \"end\": 5");
+        core.keep_tour("acme/api#7".into(), "abc".into(), "Claude".into(), moved)
+            .unwrap();
+        let asked = core
+            .tour_question(
+                "acme/api#7".into(),
+                "abc".into(),
+                PATCH.into(),
+                0,
+                "?".into(),
+            )
+            .unwrap();
+        assert!(asked.contains("src/pool.rs:2:"), "{asked}");
     }
 
     #[test]

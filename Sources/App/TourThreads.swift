@@ -49,7 +49,8 @@ final class TourThreadModel {
         let question = question.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let engine, let tour = changes.tour, !question.isEmpty, changes.subject.pull != nil else { return }
         do {
-            let message = try await engine.tourQuestion(changes.subject.key, changes.subject.head, stop, question)
+            let subject = changes.subject
+            let message = try await engine.tourQuestion(subject.key, subject.head, patch: subject.patch, stop, question)
             try await engine.sayAtStop(tour.id, stop, by: "you", question)
             drafts[stop] = nil
             problem = nil
@@ -88,9 +89,9 @@ extension Engine {
         (try? core.tourThread(tour: tour)) ?? []
     }
 
-    @concurrent func tourQuestion(_ subject: String, _ head: String, _ stop: UInt32, _ question: String) async throws
-        -> String {
-        try core.tourQuestion(subject: subject, head: head, stop: stop, question: question)
+    @concurrent func tourQuestion(_ subject: String, _ head: String, patch: String, _ stop: UInt32, _ question: String)
+        async throws -> String {
+        try core.tourQuestion(subject: subject, head: head, patch: patch, stop: stop, question: question)
     }
 
     @concurrent func sayAtStop(_ tour: Int64, _ stop: UInt32, by: String, _ body: String) async throws {

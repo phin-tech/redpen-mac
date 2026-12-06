@@ -10,6 +10,7 @@ is a command's `key` there; add a key by adding it to its command.
 |---|---|---|
 | ⌘K | Command Palette… (View): ↑ ↓ choose, Return runs, Escape closes, `#` for pull requests | ⌘K and the palette's keys foreground; `palette…` steps hidden |
 | ⌘O | Open Local Changes… | yes |
+| ⇧⌘O | Review a Pull Request… (File): Return picks, Escape cancels | `commands` holds it to its item; Return and Escape in the sheet foreground |
 | ⌘R | Read the lists again (Refresh, once it fetches) | yes |
 | ⌃⌘1 … ⌃⌘6 | Go to Everything, Review Queue, Team Requests, Your Pulls, Following, Picked | yes |
 | ⌥⌘↓ / ⌥⌘↑ | Next / previous pull request, wherever the focus is | yes |

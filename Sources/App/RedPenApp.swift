@@ -11,6 +11,7 @@ struct RedPenApp: App {
                 .frame(minWidth: 900, minHeight: 500)
                 .background(Driver(model: model))
                 .forgeActions(model)
+                .pickSheet(model)
                 .commandWindow(model)
                 .task { await model.startRefreshing() }
         }

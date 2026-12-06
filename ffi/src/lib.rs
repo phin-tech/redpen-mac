@@ -20,6 +20,7 @@ mod holds;
 mod lists;
 mod local;
 mod notes;
+mod picks;
 mod prompts;
 mod queue;
 mod review;
@@ -38,6 +39,7 @@ pub use lists::{
 };
 pub use local::LocalChanges;
 pub use notes::DiffNote;
+pub use picks::{PullState, names_pull};
 pub use prompts::{AgentPrompt, PromptScope};
 pub use queue::{CheckState, PullLabel, PullRow, QueueSection, SectionKind};
 pub use review::{ForgeComment, NoteInk, RemovedNote, ReviewComment, ReviewDraft, ReviewVerdict};

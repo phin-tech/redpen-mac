@@ -78,6 +78,10 @@ pub struct PullRow {
     /// The list it's in, as a hold keeps it, so a hold ends when it moves to another.
     pub place: String,
     pub draft: bool,
+    /// Picked to review, though it asks nothing of you.
+    pub picked: bool,
+    /// Open, or for a picked one, closed or merged (`picks.rs`).
+    pub state: crate::PullState,
 }
 
 /// Why a row is listed. The GPUI app says this in `view.rs`; porting it for good means moving it to the core.
@@ -125,6 +129,8 @@ pub(crate) fn row(item: &Item, findings: u32) -> PullRow {
         reason: reason(item),
         place: item.place.key().to_string(),
         draft: pull.draft,
+        picked: pull.picked,
+        state: crate::PullState::Open,
         changed: !item.changes.is_empty(),
         labels: pull
             .labels
@@ -150,6 +156,8 @@ impl Core {
             .collect();
         let mut pulls = database.cached_pulls()?;
         pulls.retain(|pull| accounts.contains(&pull.account));
+        let states = self.pick_states();
+        crate::picks::settle_closed(&mut pulls, &states);
         let lists = Lists::make_seen(
             pulls,
             &database.holds()?,
@@ -158,7 +166,7 @@ impl Core {
             Timestamp::now(),
         );
         let findings = database.open_findings()?;
-        Ok(Section::ALL
+        let mut sections: Vec<QueueSection> = Section::ALL
             .into_iter()
             .filter(|section| !lists.section(*section).is_empty())
             .map(|section| QueueSection {
@@ -174,7 +182,9 @@ impl Core {
                     })
                     .collect(),
             })
-            .collect())
+            .collect();
+        crate::picks::show_states(&mut sections, &states);
+        Ok(sections)
     }
 }
 

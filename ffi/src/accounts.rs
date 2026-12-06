@@ -182,6 +182,56 @@ mod tests {
     }
 
     #[test]
+    fn a_removed_accounts_pull_requests_leave_the_lists() {
+        let core = Core::in_memory();
+        let kept = core
+            .keep_account(Forge::GitHub, "github.com", "me", TokenSource::Gh)
+            .unwrap();
+        let at: jiff::Timestamp = "2026-11-04T09:00:00Z".parse().unwrap();
+        let pull = redpen_core::Pull {
+            account: kept.id,
+            viewer: "me".into(),
+            repo: "o/r".into(),
+            number: 2,
+            title: "Mine".into(),
+            body: String::new(),
+            branch: "b".into(),
+            base: "main".into(),
+            url: "https://github.com/o/r/pull/2".into(),
+            author: "me".into(),
+            draft: false,
+            opened: at,
+            activity: at,
+            head: "h".into(),
+            last_commit_at: Some(at),
+            last_reply: None,
+            requested: vec![],
+            reviews: vec![],
+            checks: redpen_core::Checks::Passing,
+            conflicts: false,
+            followed: false,
+            picked: false,
+            labels: vec![],
+            topics: vec![],
+            comments: 0,
+            bot: false,
+            github_stack: None,
+            merge: redpen_core::Merge::Unknown,
+        };
+        core.database().cache_pulls(kept.id, &[pull]).unwrap();
+        let rows = |core: &Core| -> usize {
+            core.load_queue()
+                .unwrap()
+                .iter()
+                .map(|section| section.pulls.len())
+                .sum()
+        };
+        assert_eq!(rows(&core), 1);
+        core.remove_account(kept.id).unwrap();
+        assert_eq!(rows(&core), 0);
+    }
+
+    #[test]
     fn a_host_is_typed_as_an_address_or_left_out_for_github() {
         assert_eq!(host_for(ForgeKind::GitHub, " ").unwrap(), "github.com");
         assert_eq!(

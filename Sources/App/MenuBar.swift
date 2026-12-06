@@ -71,3 +71,17 @@ extension AppModel {
         sections.filter { Place.review.holds($0.kind) }.flatMap(\.pulls)
     }
 }
+
+/// Add Account… in the Red Pen menu: Settings on its Accounts pane, with the sheet open.
+struct AddAccountCommand: View {
+    let preferences: Preferences
+    @Environment(\.openSettings) private var openSettings
+
+    var body: some View {
+        Button("Add Account…") {
+            preferences.pane = .accounts
+            preferences.addingAccount = true
+            openSettings()
+        }
+    }
+}

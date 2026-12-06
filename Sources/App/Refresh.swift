@@ -83,11 +83,12 @@ extension AppModel {
         await preferences.load()
         preferences.onIntervalChange = { [weak self] minutes in self?.refreshEvery(minutes) }
         preferences.onAccountAdded = { [weak self] in Task { await self?.refresh() } }
+        preferences.onAccountRemoved = { [weak self] in Task { await self?.reload() } }
         refreshEvery(preferences.settings?.refreshMinutes ?? 3)
     }
 }
 
-/// The refresh button and what it's doing, in the window's toolbar; an Account that couldn't be reached shows as a
+/// The refresh button, and a spinner while it works, in the window's toolbar; an Account that couldn't be reached shows as a
 /// warning there, opened for the why, rather than as an alert.
 struct FetchStatus: ToolbarContent {
     let model: AppModel
@@ -95,15 +96,9 @@ struct FetchStatus: ToolbarContent {
 
     var body: some ToolbarContent {
         ToolbarItemGroup(placement: .navigation) {
+            // The step being taken is the window's subtitle, where there's room for its words.
             if model.fetch.refreshing {
-                HStack(spacing: 6) {
-                    ProgressView().controlSize(.small)
-                    Text(model.fetch.line ?? "Refreshing…")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .frame(maxWidth: 260, alignment: .leading)
-                }
+                ProgressView().controlSize(.small)
             } else if !model.fetch.problems.isEmpty {
                 Button("Couldn’t Refresh", systemImage: "exclamationmark.triangle.fill") { showsProblems.toggle() }
                     .foregroundStyle(.orange)

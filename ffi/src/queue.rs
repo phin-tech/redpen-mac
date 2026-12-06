@@ -140,8 +140,16 @@ impl Core {
     /// Every list with something in it, from what Red Pen last fetched.
     pub fn load_queue(&self) -> Result<Vec<QueueSection>, FfiError> {
         let database = self.database();
+        // A removed Account's pull requests stay kept, as the GPUI app keeps them, but aren't listed.
+        let accounts: Vec<i64> = database
+            .accounts()?
+            .iter()
+            .map(|account| account.id)
+            .collect();
+        let mut pulls = database.cached_pulls()?;
+        pulls.retain(|pull| accounts.contains(&pull.account));
         let lists = Lists::make_seen(
-            database.cached_pulls()?,
+            pulls,
             &database.holds()?,
             &database.seen()?,
             &database.marks()?,

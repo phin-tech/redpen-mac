@@ -15,10 +15,10 @@ The verdicts here are my suggestions, not decisions.
 
 | # | Feature | Engine | Verdict | POC | Native Mac note |
 |---|---|---|---|---|---|
-| 1.1 | GitHub, Forgejo and Gitea accounts, several at once | forges | Built | | Settings › Accounts lists and removes them (confirmed); `ffi` tests, drive `remove-account`/`expect-accounts` on the copy |
-| 1.2 | Sign in to GitHub through `gh`; tokens for others | forges, app | Built (display) | | Add Account sheet and `Core::add_account`/`add_gh_account` built; only the database half is tested, never run live (Forge + Keychain) |
+| 1.1 | GitHub, Forgejo and Gitea accounts, several at once | forges | Built | | Settings › Accounts lists and removes them (confirmed), and a removed one's pull requests leave the lists; `ffi` tests, drive `remove-account`/`expect-accounts`/`expect-rows 0` on the copy |
+| 1.2 | Sign in to GitHub through `gh`; tokens for others | forges, app | Built (display) | | Add Account sheet (Red Pen › Add Account…, shot via `adding-account`/`sheet-shot`) and `Core::add_account`/`add_gh_account` built; only the database half is tested, never run live (Forge + Keychain) |
 | 1.3 | Keep an Account to some organizations | core | Later | | |
-| 1.4 | Refresh every N minutes, and on demand, one or all | forges, app | Built (all) | | Timer from `refresh_minutes`, ⌘R Refresh, ⌥⌘R rereads; progress and errors in the toolbar. Off in drives (`expect-refreshing no`); never run against a Forge here |
+| 1.4 | Refresh every N minutes, and on demand, one or all | forges, app | Built (all) | | Timer from `refresh_minutes`, ⌘R Refresh, ⌥⌘R Read the Lists Again; spinner and error popover in the toolbar, the step in the subtitle (shot via `fetching`). Off in drives (`expect-refreshing no`); never run against a Forge here |
 | 1.5 | Follow repositories | core | Later | | |
 | 1.6 | Pick a pull request that asks nothing of you (⌘⇧O) | core, forges | Later | | |
 

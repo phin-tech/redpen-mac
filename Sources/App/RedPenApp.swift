@@ -15,6 +15,9 @@ struct RedPenApp: App {
         .defaultSize(width: 1280, height: 800)
         .commands {
             SidebarCommands()
+            CommandGroup(after: .appSettings) {
+                AddAccountCommand(preferences: model.preferences)
+            }
             CommandGroup(replacing: .newItem) {
                 Button("Open Local Changes…") { model.chooseFolder() }
                     .keyboardShortcut("o")
@@ -32,7 +35,7 @@ struct RedPenApp: App {
                 // Not disabled while refreshing: Commands don't follow the model, and a second refresh is ignored.
                 Button("Refresh") { Task { await model.refresh() } }
                     .keyboardShortcut("r")
-                Button("Reread the Lists") { Task { await model.reload() } }
+                Button("Read the Lists Again") { Task { await model.reload() } }
                     .keyboardShortcut("r", modifiers: [.command, .option])
             }
         }

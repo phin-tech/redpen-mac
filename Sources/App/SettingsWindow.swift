@@ -16,6 +16,8 @@ final class Preferences {
     var intervals: [UInt32] = [1, 3, 5, 10, 15]
     var accounts: [AccountRow] = []
     var pane: SettingsPane = .general
+    /// The Add Account sheet is open, from its button or the Red Pen menu.
+    var addingAccount = false
     /// What went wrong last, shown under the pane's settings rather than in an alert.
     var error: String?
     var opensAtLogin = SMAppService.mainApp.status == .enabled
@@ -24,6 +26,8 @@ final class Preferences {
     var onIntervalChange: (UInt32) -> Void = { _ in }
     /// An Account was added, so the lists are worth fetching.
     var onAccountAdded: () -> Void = {}
+    /// An Account was removed, so its pull requests leave the lists.
+    var onAccountRemoved: () -> Void = {}
 
     private let engine: Engine?
 
@@ -72,6 +76,7 @@ final class Preferences {
         do {
             try await engine.removeAccount(account.id)
             accounts = try await engine.accounts()
+            onAccountRemoved()
         } catch {
             self.error = "\(error)"
         }
@@ -231,7 +236,6 @@ struct GeneralPane: View {
 struct AccountsPane: View {
     @Bindable var preferences: Preferences
     @State private var removing: AccountRow?
-    @State private var adding = false
     @State private var selected: Int64?
 
     var body: some View {
@@ -264,7 +268,7 @@ struct AccountsPane: View {
             } footer: {
                 HStack {
                     Spacer()
-                    Button("Add Account…") { adding = true }
+                    Button("Add Account…") { preferences.addingAccount = true }
                         .keyboardShortcut("n")
                 }
             }
@@ -282,7 +286,7 @@ struct AccountsPane: View {
         } message: { _ in
             Text("Its pull requests stop being fetched. Its token stays in the Keychain.")
         }
-        .sheet(isPresented: $adding) { AddAccountSheet(preferences: preferences) }
+        .sheet(isPresented: $preferences.addingAccount) { AddAccountSheet(preferences: preferences) }
     }
 }
 
@@ -318,6 +322,7 @@ struct AddAccountSheet: View {
         }
         .formStyle(.grouped)
         .frame(width: 420)
+        .background(HiddenWhenDriving())
         .fixedSize(horizontal: false, vertical: true)
         .toolbar {
             if forge == .gitHub {

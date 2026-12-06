@@ -21,6 +21,8 @@ import SwiftUI
 /// - `set-refresh <minutes>`, `remove-account first`: changes made as Settings makes them, on the copy.
 /// - `expect-refresh <minutes>`, `expect-accounts <n>`, `expect-menubar <n>` (the Review Queue's count there),
 ///   `expect-refreshing <yes|no>`, `refresh` (⌘R's, which only rereads the lists in a scripted run).
+/// - `fetching <step words|problem|clear>`: shows a refresh's progress or an Account's error, as one would, with no
+///   Forge asked. `adding-account`: opens the Add Account sheet. `sheet-shot <png>`: the Settings window's sheet.
 ///
 /// A slice of the app that needs a step adds a `case` to `run(_:_:)`; the rest of the file stays as it is.
 struct Driver: NSViewRepresentable {
@@ -173,6 +175,19 @@ struct Driver: NSViewRepresentable {
             case "expect-refreshing":
                 let refreshing = model.fetch.refreshing || model.fetch.timer != nil ? "yes" : "no"
                 check(refreshing == rest, "refreshing \(refreshing), expected \(rest)")
+            case "fetching":
+                model.fetch.refreshing = !["problem", "clear"].contains(rest)
+                model.fetch.line = model.fetch.refreshing ? rest : nil
+                model.fetch.problems = rest == "problem" ? ["me@github.com: couldn’t reach github.com"] : []
+                try? await Task.sleep(for: .seconds(0.3))
+            case "adding-account":
+                model.preferences.addingAccount = true
+                try? await Task.sleep(for: .seconds(0.8))
+            case "sheet-shot":
+                guard let sheet = settingsWindow?.attachedSheet else { return fail("no sheet on Settings") }
+                sheet.display()
+                try? await Task.sleep(for: .seconds(0.3))
+                save(sheet, to: rest)
             case "quit":
                 return false
             default:

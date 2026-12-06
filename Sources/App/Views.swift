@@ -104,7 +104,7 @@ struct QueueList: View {
         }
         .searchable(text: $model.search, placement: .sidebar, prompt: "Search")
         .navigationTitle(model.place.title)
-        .navigationSubtitle("\(model.visibleSections.reduce(0) { $0 + $1.pulls.count }) pull requests")
+        .navigationSubtitle(model.fetch.line ?? "\(model.visibleSections.reduce(0) { $0 + $1.pulls.count }) pull requests")
         .overlay {
             if let error = model.error {
                 ContentUnavailableView("Couldn’t Read the Lists", systemImage: "exclamationmark.triangle",

@@ -163,7 +163,8 @@ extension AppModel {
             } else {
                 patch = try await engine.pullDiff(pull.key)
             }
-            let head = try await engine.pullHead(pull.key)
+            // A driven run may give the head too, to match a clone of its own (`DriverLook.swift`).
+            let head = if let given = DrivenLook.head { given } else { try await engine.pullHead(pull.key) }
             let files = await engine.parse(patch)
             await show(Subject(pull: pull, head: head, patch: patch), files: files) { model in
                 model.selectedPull == pull.key && model.reviewing.showing == .changes
@@ -184,6 +185,7 @@ extension AppModel {
             let previous = changes?.subject.key
             guard still(self) else { return }
             loads += 1
+            let kept = changes?.subject == subject ? changes?.look : nil
             changes = Changes(subject: subject, files: sortedByFolder(files), notes: notes, comments: comments,
                               viewed: viewed, tour: tour, version: loads)
             // The inspector is the tour's; with none it would only say so, taking the diff's room.
@@ -194,6 +196,8 @@ extension AppModel {
             error = nil
             let lines = files.reduce(0) { $0 + $1.lines.count }
             log("read and parsed \(files.count) files, \(lines) rows in \(started.duration(to: .now))")
+            // What's new since the last look, and the whole files (`DiffLook.swift`).
+            await lookAfterShowing(kept: kept)
         } catch {
             changes = nil
             self.error = "\(error)"

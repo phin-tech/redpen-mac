@@ -101,6 +101,29 @@ enum AppCommands {
             let hides = !context.model.diff.hidesWhitespace
             Task { await context.model.setHidesWhitespace(hides) }
         },
+        AppCommand(id: "diff.split", name: "Side by Side", place: MenuPlace(spot: .view, section: 1),
+                   key: CommandKey("b", [.command, .control]), keywords: ["split", "columns", "diff"],
+                   isOn: { $0.model.diff.split }) { $0.model.diff.split.toggle() },
+        AppCommand(id: "diff.whole-files", name: "Show Whole Files", place: MenuPlace(spot: .view, section: 1),
+                   key: CommandKey("a", [.command, .control]), keywords: ["context", "unfold", "expand", "clone"],
+                   isEnabled: { $0.showsChanges && $0.model.changes?.look.wide != nil },
+                   isOn: { $0.model.diff.wholeFiles }) { $0.model.diff.wholeFiles.toggle() },
+        AppCommand(id: "diff.since", name: "Show Only What’s New", place: MenuPlace(spot: .view, section: 1),
+                   key: CommandKey("n", [.command, .control]), keywords: ["since", "last looked", "new commits"],
+                   isEnabled: { $0.showsChanges && $0.model.changes?.look.since != nil },
+                   isOn: { $0.model.changes?.look.sincePatch != nil }) { context in
+            Task { await context.model.toggleSince() }
+        },
+    ] + DiffLayer.allCases.map { layer in
+        AppCommand(id: "diff.show-\(layer.rawValue)", name: layer.title,
+                   place: MenuPlace(spot: .view, section: 1, submenu: "On the Diff"),
+                   keywords: ["show", "hide", "layer", "diff"], isOn: { !$0.model.diff.hidden.contains(layer) }) {
+            $0.model.toggle(layer)
+        }
+    } + [
+        AppCommand(id: "diff.show-all", name: "Show All", place: MenuPlace(spot: .view, section: 1,
+                   submenu: "On the Diff", subsection: 1), keywords: ["layers", "notes", "comments"],
+                   isEnabled: { !$0.model.diff.hidden.isEmpty }) { $0.model.diff.hidden = [] },
     ]
 
     // MARK: Pull Request

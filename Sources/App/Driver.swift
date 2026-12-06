@@ -29,6 +29,8 @@ import SwiftUI
 ///   events as the agent would say them (`agent-say`, `agent-think`, `agent-tool`, `agent-tool-end`, `agent-done`,
 ///   `agent-fail`, `agent-end`), `agent-wait`, `agent-state`, and `expect-agent…` checks.
 /// - The lists' (filter, Saved Searches, Snooze until, Exclude), in `DriverLists.swift`: each starts `lists-`.
+/// - How the diff looks, in `DriverLook.swift`: side by side, whole files, what's new, the kinds shown; each starts
+///   `look-` or `expect-look`.
 /// - The diff's, in `DriverDiff.swift`: `diff-select`, `diff-drag`, `diff-click`, `diff-copy`, `diff-select-all`,
 ///   `diff-move`, `hide-whitespace`, `diff-state`, and `expect-copied`, `expect-diff-…` checks.
 /// - Reviewing: `pull-patch <file>` (the selected pull request's patch, in place of its Forge), `show
@@ -250,6 +252,8 @@ struct Driver: NSViewRepresentable {
             case let word where word.hasPrefix("diff-") || word.hasPrefix("expect-diff") || word == "hide-whitespace"
                 || word == "expect-copied":
                 return await diffStep(word, rest, in: window)
+            case let word where word.hasPrefix("look-") || word.hasPrefix("expect-look"):
+                return await lookStep(word, rest, in: window)
             case let word where word.hasPrefix("agent-") || word.hasPrefix("expect-agent"):
                 return await agentStep(word, rest)
             case let word where word.hasPrefix("lists-"):

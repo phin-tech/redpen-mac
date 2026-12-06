@@ -25,6 +25,7 @@ mod queue;
 mod review;
 mod settings;
 mod tour;
+mod whole;
 
 pub use accounts::{AccountRow, ForgeKind};
 pub use actions::{ForgeAction, MergeWay};
@@ -43,6 +44,7 @@ pub use queue::{CheckState, PullLabel, PullRow, QueueSection, SectionKind};
 pub use review::{ForgeComment, NoteInk, RemovedNote, ReviewComment, ReviewDraft, ReviewVerdict};
 pub use settings::{AgentChoice, AgentOption, ExcludedRepo, SettingsRecord};
 pub use tour::{NodeChange, TourDiagram, TourEdge, TourNode, TourStop, TourView};
+pub use whole::widen_local;
 
 uniffi::setup_scaffolding!();
 

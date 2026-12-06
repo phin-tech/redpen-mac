@@ -97,7 +97,11 @@ extension Driver.Probe {
     private func diffTable(in window: NSWindow) -> DiffTable? {
         func find(_ view: NSView) -> DiffTable? {
             if let table = view as? DiffTable { return table }
-            return view.subviews.lazy.compactMap(find).first
+            // A loop, not `lazy.compactMap(find).first`, which finds the table twice at every level on its way down.
+            for subview in view.subviews {
+                if let table = find(subview) { return table }
+            }
+            return nil
         }
         return window.contentView.flatMap(find)
     }
@@ -106,10 +110,8 @@ extension Driver.Probe {
     private func place(_ spec: String, _ diff: DiffController) -> TextPoint? {
         let parts = spec.split(separator: ":").map(String.init)
         guard parts.count == 3, let number = Int(parts[1]), let offset = Int(parts[2]) else { return nil }
-        let row = diff.rows.firstIndex {
-            guard case .line(let path, let line) = $0, path == parts[0], line.kind != .hunk else { return false }
-            return number < 0 ? line.new == nil && line.old == UInt32(-number) : line.new == UInt32(number)
-        }
+        // Side by side, the place's sign picks the side too: a removed line's is the left.
+        let row = diff.row(of: parts[0], UInt32(abs(number)), oldSide: number < 0)
         return row.map { TextPoint(row: $0, offset: offset) }
     }
 
@@ -117,7 +119,7 @@ extension Driver.Probe {
     private func point(of place: TextPoint, _ diff: DiffController, _ table: NSTableView) -> NSPoint {
         guard let line = diff.selectableLine(place.row) else { return .zero }
         let typeset = CTLineCreateWithAttributedString(LineCell.attributed(line))
-        let x = LineCell.textX + CTLineGetOffsetForStringIndex(typeset, place.offset, nil)
+        let x = diff.textX(at: place.row) + CTLineGetOffsetForStringIndex(typeset, place.offset, nil)
         let row = table.rect(ofRow: place.row)
         return table.convert(NSPoint(x: x, y: row.midY), to: nil)
     }

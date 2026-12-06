@@ -95,7 +95,9 @@ struct ChangesPane: View {
                 model.reviewing.currentFile = file
             },
             act: { action, note in Task { await model.perform(action, on: note) } },
-            toggleViewed: { path in Task { await model.toggleViewed(path) } })
+            toggleViewed: { path in Task { await model.toggleViewed(path) } },
+            look: model.rowsLook, toggleSince: { Task { await model.toggleSince() } })
+        .safeAreaInset(edge: .top, spacing: 0) { SinceBar(model: model) }
         .inspector(isPresented: $model.showsTour) {
             TourPanel(tour: changes.tour) { model.go(to: $0) }
                 .inspectorColumnWidth(min: 300, ideal: 380, max: 560)

@@ -35,6 +35,7 @@ struct GoCommands: Commands {
                 .keyboardShortcut(.downArrow, modifiers: [.command, .option])
             Button("Previous Pull Request") { model.selectAdjacent(-1) }
                 .keyboardShortcut(.upArrow, modifiers: [.command, .option])
+            SavedSearchItems(model: model)
         }
         CommandGroup(after: .textEditing) {
             Button("Find Pull Requests") { model.searchFocused = true }

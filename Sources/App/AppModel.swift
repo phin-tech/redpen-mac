@@ -5,6 +5,8 @@ import Observation
 enum Destination: Hashable {
     case place(Place)
     case local(String)
+    /// A Saved Search, by its name.
+    case search(String)
 }
 
 enum Place: String, CaseIterable {
@@ -93,6 +95,8 @@ final class AppModel {
     let preferences: Preferences
     @ObservationIgnored var loads = 0
     let agent: AgentModel
+    /// The filter, the Saved Searches and the sheets asking for a time (`Lists.swift`).
+    let lists = ListsModel()
 
     init() {
         var failure: String?
@@ -111,16 +115,9 @@ final class AppModel {
         if case .place(let place) = destination { place } else { .everything }
     }
 
+    /// The lists in the Place shown, as the core's reading of the filter leaves them.
     var visibleSections: [QueueSection] {
-        sections.filter { place.holds($0.kind) }.compactMap { section in
-            guard !search.isEmpty else { return section }
-            var section = section
-            section.pulls = section.pulls.filter { pull in
-                [pull.title, pull.repo, pull.author, pull.branch]
-                    .contains { $0.localizedCaseInsensitiveContains(search) }
-            }
-            return section.pulls.isEmpty ? nil : section
-        }
+        (lists.shown ?? sections).filter { place.holds($0.kind) }
     }
 
     var pull: PullRow? {
@@ -137,7 +134,8 @@ final class AppModel {
             return
         }
         do {
-            sections = try await engine.queue()
+            sections = try await engine.lists("")
+            await readListsExtras()
             loaded = true
             error = nil
         } catch {

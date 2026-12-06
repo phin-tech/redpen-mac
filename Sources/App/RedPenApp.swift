@@ -24,6 +24,7 @@ struct RedPenApp: App {
             }
             PullCommands(model: model)
             GoCommands(model: model)
+            GroupCommands(model: model)
             AgentCommands(model: model)
             ReviewCommands()
             CommandGroup(after: .toolbar) {

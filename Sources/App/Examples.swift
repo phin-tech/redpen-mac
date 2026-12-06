@@ -48,7 +48,7 @@ enum Examples {
     }
 }
 
-/// Over the foot of the made-up pull requests' window, so they're never taken for yours.
+/// Along the foot of the made-up pull requests' window, so they're never taken for yours.
 struct ExamplesBanner: View {
     var body: some View {
         if Examples.running {
@@ -65,7 +65,9 @@ struct ExamplesBanner: View {
             .background(.yellow.opacity(0.25), in: Capsule())
             .background(.regularMaterial, in: Capsule())
             .overlay(Capsule().strokeBorder(.separator))
-            .padding(12)
+            .padding(.vertical, 6)
+            .frame(maxWidth: .infinity)
+            .background(.bar)
         }
     }
 }

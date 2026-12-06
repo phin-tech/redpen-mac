@@ -54,7 +54,9 @@ extension Driver.Probe {
                 for item in menu.items {
                     if let sub = item.submenu { walk(sub, path + " › " + item.title) }
                     if item.keyEquivalent.lowercased() == rest {
-                        say("  \(path) › \(item.title) [\(CommandKey.describe(item))] hidden \(item.isHidden) "
+                        say("  \(path) › \(item.title) [\(CommandKey.describe(item))] raw “\(item.keyEquivalent)” "
+                            + "mask \(item.keyEquivalentModifierMask.rawValue) action \(item.action.map { "\($0)" } ?? "none") "
+                            + "hidden \(item.isHidden) "
                             + "enabled \(item.isEnabled) alternate \(item.isAlternate)")
                     }
                 }

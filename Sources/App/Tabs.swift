@@ -37,7 +37,11 @@ enum Tabs {
 
     /// Shows a kept tab: its pull request, as it was showing, in a Place that lists it.
     static func go(to tab: NativeState.KeptTab, _ model: AppModel) {
+        // A tab gone back to is shown in the lists too, so a filter hiding it is cleared rather than left to take
+        // the selection to its first row.
         if !model.visibleSections.contains(where: { $0.pulls.contains { $0.key == tab.key } }) {
+            model.lists.tokens = []
+            model.search = ""
             model.destination = .place(.everything)
         }
         model.selectedPull = tab.key

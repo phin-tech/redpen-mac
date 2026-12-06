@@ -75,7 +75,8 @@ private struct ShellModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .overlay(alignment: .bottomLeading) { ExamplesBanner() }
+            // Room of its own at the foot, so it covers no row or footer.
+            .safeAreaInset(edge: .bottom, spacing: 0) { ExamplesBanner() }
             .overlay(alignment: .bottom) { LeaderPanel(model: model) }
             .overlay { GuideOverlay() }
             .animation(.snappy(duration: 0.2), value: SingleKeys.state.leader != nil)

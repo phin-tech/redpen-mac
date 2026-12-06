@@ -46,6 +46,15 @@ is a command's `key` there; add a key by adding it to its command.
 | Escape in the diff | Clear the selected text | yes |
 | Drag, double, triple click | Select text across lines, a word, a line | yes, as events sent to the diff's view |
 
+| ⌘T | Keep in a Tab (the row's menu, Pull Request) | yes (`expect-ui-tabs`) |
+| ⇧⌘W | Close Tab (Pull Request menu) | `commands` holds it to its item; `run-command tab.close`. The driver's ⇧⌘W reaches no item, so the key wants the foreground |
+| ⇧⌘] / ⇧⌘[ | Next / previous tab (Go menu) | yes |
+| ⌘= / ⌘- / ⌘0 | Bigger, smaller, actual-size text (View menu) | yes (`expect-ui-text`) |
+| j k, G, g g, o, y, s l/t/m, d, u, r, /, a, c, i, ⇧C, q, v, w, n, ] [, g 1…9, x… m… | Single keys in the lists, as the GPUI app's (`SingleKeys.swift`); never in a text field, sheet, palette or tour; off in Settings › General | through the router (`key` steps, `ui-focus`); the real NSEvent monitor needs the foreground |
+| x, e, p, ⇧D, ⇧V, t, a in the diff | Viewed, resolve, promote, delete, validate, tour, ask | `x` yes; the rest map to commands (`ui-keys-check`) |
+| Space | The leader menu: a panel of groups (p, c, q, x, s, v, t, g, /, f, m, r, :, h), Delete back, Escape closes | yes (`expect-ui-leader`) |
+| Return / ← → / Escape on a guide's card | Next, back, end | foreground (`ui-guide-next`/`-back`/`-end` hidden) |
+| Return in Welcome | Continue, Done | foreground (`ui-welcome-step` hidden) |
 | ⌘L / ⌘. | Ask the Agent… / Stop Answering | `commands` holds it to its item |
 | ⌥⌘A, ⌥⌘0 | Show or Hide the Agent; switch its conversation between the pull request and all | `commands` holds it to its item |
 | ⌃⌥⌘1 … ⌃⌥⌘5 | The first five prompts about the selected pull request (Ask) | `commands` holds it to its item |

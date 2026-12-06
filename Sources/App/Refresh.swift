@@ -13,8 +13,8 @@ final class FetchState {
     var last: Date?
     @ObservationIgnored var timer: Task<Void, Never>?
 
-    /// A scripted run never asks a Forge: every refresh reads what's kept instead.
-    static var allowed: Bool { !Driver.refusesForge }
+    /// A scripted run never asks a Forge, nor do the made-up pull requests: every refresh reads what's kept instead.
+    static var allowed: Bool { !Driver.refusesForge && !Examples.running }
 
     var summary: String {
         if refreshing { return line ?? "Refreshing…" }

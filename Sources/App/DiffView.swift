@@ -92,15 +92,31 @@ enum NoteAction {
 }
 
 @MainActor enum Metrics {
-    static let font = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
-    static let bold = NSFont.monospacedSystemFont(ofSize: 12, weight: .bold)
-    static let character = ("0" as NSString).size(withAttributes: [.font: font]).width
-    static let line: CGFloat = 18
-    static let file: CGFloat = 34
-    static let gutter: CGFloat = 96
+    /// The text size (View › Bigger Text, `Shell.swift`), which the rows are made with; the rest follow it.
+    private(set) static var scale: CGFloat = 1
+    private(set) static var font = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
+    private(set) static var bold = NSFont.monospacedSystemFont(ofSize: 12, weight: .bold)
+    private(set) static var character = ("0" as NSString).size(withAttributes: [.font: font]).width
+    private(set) static var line: CGFloat = 18
+    private(set) static var file: CGFloat = 34
+    private(set) static var gutter: CGFloat = 96
     /// Side by side, each half's gutter holds one number and the mark.
-    static let splitGutter: CGFloat = 60
-    static let fold: CGFloat = 24
+    private(set) static var splitGutter: CGFloat = 60
+    private(set) static var fold: CGFloat = 24
+
+    /// Sizes the code and its rows for the text size `scale`, before rows are made with it.
+    static func use(scale: CGFloat) {
+        guard scale != self.scale else { return }
+        self.scale = scale
+        font = NSFont.monospacedSystemFont(ofSize: (12 * scale).rounded(), weight: .regular)
+        bold = NSFont.monospacedSystemFont(ofSize: (12 * scale).rounded(), weight: .bold)
+        character = ("0" as NSString).size(withAttributes: [.font: font]).width
+        line = (18 * scale).rounded()
+        file = (34 * scale).rounded()
+        gutter = (96 * scale).rounded()
+        splitGutter = (60 * scale).rounded()
+        fold = (24 * scale).rounded()
+    }
     static let noteWidth: CGFloat = 620
     static let composer: CGFloat = 146
     /// The least the box for a note needs across: its ink picker and its buttons.
@@ -231,6 +247,7 @@ enum NoteAction {
         if composing == nil { composerView = nil }
         shown = (key, changes.version, look)
         self.look = look
+        Metrics.use(scale: look.textScale)
         // The rows are made again, so a selection's row numbers would point at other lines.
         textSelection = nil
         let made = DiffRows.make(changes, look: look, unfolded: unfolded)
@@ -834,19 +851,23 @@ final class LineCell: NSView {
     override var isFlipped: Bool { true }
 
     /// Where the code starts: past the line numbers and the mark.
-    static let textX = Metrics.gutter + 4
+    static var textX: CGFloat { Metrics.gutter + 4 }
     /// Side by side, where each half's code starts within it.
-    static let splitTextX = Metrics.splitGutter + 4
+    static var splitTextX: CGFloat { Metrics.splitGutter + 4 }
     private static let tabColumns = 4
 
-    /// Tabs are kept in the text, so copying gives the code as written, and drawn every four columns.
-    private static let paragraph: NSParagraphStyle = {
+    /// Tabs are kept in the text, so copying gives the code as written, and drawn every four columns, made again
+    /// when the text size changes.
+    private static var paragraph: NSParagraphStyle {
+        if let made = madeParagraph, made.scale == Metrics.scale { return made.style }
         let style = NSMutableParagraphStyle()
         style.tabStops = []
         style.defaultTabInterval = CGFloat(tabColumns) * Metrics.character
         style.lineBreakMode = .byClipping
+        madeParagraph = (Metrics.scale, style)
         return style
-    }()
+    }
+    private static var madeParagraph: (scale: CGFloat, style: NSParagraphStyle)?
 
     /// How many columns `text` takes, with each tab to the next stop.
     static func columns(of text: String) -> Int {
@@ -898,10 +919,10 @@ final class LineCell: NSView {
         if let pair {
             let left = NSRect(x: 0, y: 0, width: half, height: bounds.height)
             let right = NSRect(x: half, y: 0, width: max(0, bounds.width - half), height: bounds.height)
-            Self.draw(pair.old, in: left, numbers: [(pair.old?.old, Metrics.splitGutter - 14)],
+            Self.draw(pair.old, in: left, numbers: [(pair.old?.old, Metrics.splitGutter - 14 * Metrics.scale)],
                       textX: Self.splitTextX, side: .old,
                       selection: selectionSide == .old ? selection : nil, focused: focused)
-            Self.draw(pair.new, in: right, numbers: [(pair.new?.new, Metrics.splitGutter - 14)],
+            Self.draw(pair.new, in: right, numbers: [(pair.new?.new, Metrics.splitGutter - 14 * Metrics.scale)],
                       textX: Self.splitTextX, side: .new,
                       selection: selectionSide == .new ? selection : nil, focused: focused)
             NSColor.separatorColor.setFill()
@@ -909,7 +930,8 @@ final class LineCell: NSView {
             return
         }
         guard let line else { return }
-        Self.draw(line, in: bounds, numbers: [(line.old, 40), (line.new, 82)], textX: Self.textX, side: nil,
+        Self.draw(line, in: bounds, numbers: [(line.old, 40 * Metrics.scale), (line.new, 82 * Metrics.scale)],
+                  textX: Self.textX, side: nil,
                   selection: selection, focused: focused)
     }
 
@@ -958,7 +980,7 @@ final class LineCell: NSView {
         case .removed: "−"
         default: ""
         }
-        (mark as NSString).draw(at: NSPoint(x: rect.minX + textX - 12, y: 1), withAttributes: attributes)
+        (mark as NSString).draw(at: NSPoint(x: rect.minX + textX - 12 * Metrics.scale, y: 1), withAttributes: attributes)
         NSGraphicsContext.saveGraphicsState()
         // Side by side, a long line is cut at its half rather than running into the other.
         if side != nil { NSBezierPath(rect: rect).addClip() }
@@ -1001,21 +1023,25 @@ final class FileCell: NSView {
         NSRect(x: 0, y: 0, width: bounds.width, height: 1).fill()
         NSRect(x: 0, y: bounds.height - 1, width: bounds.width, height: 1).fill()
         let path = NSAttributedString(string: file.path, attributes: [
-            .font: NSFont.systemFont(ofSize: 13, weight: .semibold), .foregroundColor: NSColor.labelColor,
+            .font: NSFont.systemFont(ofSize: (13 * Metrics.scale).rounded(), weight: .semibold),
+            .foregroundColor: NSColor.labelColor,
         ])
-        path.draw(at: NSPoint(x: 14, y: 9))
+        // Centred in the row, whose height follows the text size.
+        let top = ((bounds.height - path.size().height) / 2).rounded()
+        path.draw(at: NSPoint(x: 14, y: top))
         let counts = NSMutableAttributedString(string: "+\(file.added)  ", attributes: [
             .font: Metrics.font, .foregroundColor: NSColor.systemGreen,
         ])
         counts.append(NSAttributedString(string: "−\(file.removed)", attributes: [
             .font: Metrics.font, .foregroundColor: NSColor.systemRed,
         ]))
-        counts.draw(at: NSPoint(x: 26 + path.size().width, y: 9))
+        counts.draw(at: NSPoint(x: 26 + path.size().width, y: top + 1))
         if viewed {
             let mark = NSAttributedString(string: "✓ Viewed", attributes: [
-                .font: NSFont.systemFont(ofSize: 11, weight: .medium), .foregroundColor: NSColor.secondaryLabelColor,
+                .font: NSFont.systemFont(ofSize: (11 * Metrics.scale).rounded(), weight: .medium),
+                .foregroundColor: NSColor.secondaryLabelColor,
             ])
-            mark.draw(at: NSPoint(x: 40 + path.size().width + counts.size().width, y: 10))
+            mark.draw(at: NSPoint(x: 40 + path.size().width + counts.size().width, y: top + 1))
         }
     }
 }

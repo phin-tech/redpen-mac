@@ -206,7 +206,7 @@ final class Around {
         }.value
         if let crashReport { AppLog.shared.warning("told of the crash report \(crashReport)") }
         await engine?.setHooksOn(!Driver.isDriving)
-        await loadHotkey(register: !Driver.isDriving)
+        await loadHotkey(register: !Driver.isDriving && !Examples.running)
         await loadOpenWith()
         let waiting = Around.waiting
         Around.waiting = []

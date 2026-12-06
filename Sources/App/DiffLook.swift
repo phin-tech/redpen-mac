@@ -56,6 +56,8 @@ struct RowsLook: Equatable {
     /// Whether notes on removed lines are placed: not while only what's new is shown, whose old side is the commit
     /// last looked at rather than the base the notes were written against.
     var oldSideMarks = true
+    /// The text size, as a share of the standard (`Shell.swift`).
+    var textScale: CGFloat = 1
 }
 
 /// Where a driven run may read clones, and the head it gives the selected pull request, in place of its Forge's. With
@@ -76,7 +78,8 @@ extension AppModel {
     /// What the diff's rows are made with now.
     var rowsLook: RowsLook {
         RowsLook(split: diff.split, folds: changes?.look.wide != nil, wholeFiles: diff.wholeFiles,
-                 hidden: diff.hidden, pinned: diff.pinned, oldSideMarks: changes?.look.sincePatch == nil)
+                 hidden: diff.hidden, pinned: diff.pinned, oldSideMarks: changes?.look.sincePatch == nil,
+                 textScale: NativeState.shared.stored.textSize)
     }
 
     /// Parses what's shown again, composing every way it's shown: what's new or everything, whole files or not, and

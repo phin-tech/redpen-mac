@@ -10,8 +10,8 @@ import SwiftUI
 @MainActor
 enum AppCommands {
     static let all: [AppCommand] =
-        app + aroundApp + file + edit + viewTop + view + pullRequest + pullRequestTriage + openWith + go + ask
-        + changes
+        app + aroundApp + file + edit + viewTop + view + Shell.viewCommands + pullRequest + pullRequestTriage
+        + openWith + Tabs.pullCommands + go + ask + changes + Shell.helpCommands
 
     static func command(_ id: String) -> AppCommand? { byID[id] }
     private static let byID = Dictionary(all.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
@@ -296,7 +296,7 @@ enum AppCommands {
                    key: CommandKey(key: .upArrow, [.command, .option]), keywords: ["up", "row"]) {
             $0.model.selectAdjacent(-1)
         },
-    ] + goStack + (1...9).map { slot in
+    ] + goStack + Shell.goCommands + (1...9).map { slot in
         // A slot per ⌘1 to ⌘9, named for the Saved Search in it when it runs, as Red Pen's own `ask.own-1` are.
         let search = { (context: CommandContext) in
             context.model.lists.searches.count >= slot ? context.model.lists.searches[slot - 1] : nil
@@ -316,7 +316,7 @@ enum AppCommands {
                    isEnabled: { $0.savedSearch != nil }) { context in
             if let name = context.savedSearch { Task { await context.model.deleteSearch(name) } }
         },
-    ]
+    ] + Tabs.goCommands
 
     // MARK: Ask
 

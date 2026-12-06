@@ -21,7 +21,8 @@ extension Driver {
     static let liveChecked = Atomic<Bool>(false)
 
     /// Whether a Forge read is refused: in every scripted run but a live one whose Accounts were checked.
-    static var refusesForge: Bool { isDriving && !liveChecked.load(ordering: .acquiring) }
+    /// The made-up pull requests' engine answers from them and refuses the rest (`ffi/src/examples.rs`).
+    static var refusesForge: Bool { isDriving && !Examples.running && !liveChecked.load(ordering: .acquiring) }
 
     /// Whether a write to `repo` is refused: as a read is, and in a live run anywhere but the sandbox repository.
     static func refusesWrite(to repo: String) -> Bool {

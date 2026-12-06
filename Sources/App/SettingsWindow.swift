@@ -233,6 +233,7 @@ struct GeneralPane: View {
                     }
                 }
             }
+            ShellSettingsSection()
             HotkeySection(around: model.around)
             CommandLineSection(around: model.around)
             ErrorFooter(preferences: preferences)

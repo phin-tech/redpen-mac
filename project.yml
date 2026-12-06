@@ -1,6 +1,8 @@
 name: RedPenMac
 options:
   bundleIdPrefix: tech.phin
+  # English is the String Catalog's source language and its keys (`Sources/App/Localizable.xcstrings`).
+  developmentLanguage: en
   deploymentTarget:
     macOS: "15.0"
 packages:
@@ -35,6 +37,8 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: tech.phin.redpen.native
         SWIFT_VERSION: "6.0"
         GENERATE_INFOPLIST_FILE: YES
+        LOCALIZATION_PREFERS_STRING_CATALOGS: YES
+        SWIFT_EMIT_LOC_STRINGS: YES
         CODE_SIGN_IDENTITY: "-"
         ARCHS: arm64
         OTHER_SWIFT_FLAGS: "-Xcc -fmodule-map-file=$(SRCROOT)/Generated/redpen_ffiFFI.modulemap"

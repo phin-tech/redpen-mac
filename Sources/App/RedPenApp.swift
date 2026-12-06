@@ -14,6 +14,7 @@ struct RedPenApp: App {
                 .pickSheet(model)
                 .commandWindow(model)
                 .aroundTheWindow(model)
+                .shell(model)
                 .task { await model.startRefreshing() }
         }
         .defaultSize(width: 1280, height: 800)
@@ -24,8 +25,18 @@ struct RedPenApp: App {
             SettingsWindow(preferences: model.preferences, model: model)
         }
 
-        // A scripted run puts nothing in the menu bar.
-        MenuBarExtra(isInserted: .constant(!Driver.isDriving)) {
+        // Shown once at a first launch with no Accounts, and from the Help menu (`Welcome.swift`).
+        Window("Welcome to Red Pen", id: "welcome") {
+            WelcomeView(model: model).background(HiddenWhenDriving())
+        }
+        .windowResizability(.contentSize)
+        // Help › Welcome to Red Pen opens it; the Window menu needn't list it too.
+        .commandsRemoved()
+        .defaultLaunchBehavior(.suppressed)
+        .restorationBehavior(.disabled)
+
+        // A scripted run, or the made-up pull requests, put nothing in the menu bar.
+        MenuBarExtra(isInserted: .constant(!Driver.isDriving && !Examples.running)) {
             MenuBarMenu(model: model)
         } label: {
             MenuBarLabel(model: model)
@@ -54,5 +65,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     // The menu bar extra keeps the app open with no window, to bring one back on a pull request.
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+    // The made-up pull requests' Red Pen (`Examples.swift`) goes with its window.
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { Examples.running }
 }

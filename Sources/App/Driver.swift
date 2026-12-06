@@ -18,7 +18,7 @@ import SwiftUI
 ///   one used twice.
 /// - `state`: what's shown, on stderr. `rows`: each table's row heights, on stderr.
 /// - `shot <png>`: the window as it is. `quit`: ends, as the last step does.
-/// - `settings <general|accounts|agent|reviewing>`: opens Settings, off every screen, on that pane.
+/// - `settings <general|accounts|agent|apps|reviewing>`: opens Settings, off every screen, on that pane.
 ///   `settings-shot <png>`: the Settings window as it is.
 /// - `set-refresh <minutes>`, `remove-account first`: changes made as Settings makes them, on the copy.
 /// - `expect-refresh <minutes>`, `expect-accounts <n>`, `expect-menubar <n>` (the Review Queue's count there),
@@ -28,6 +28,8 @@ import SwiftUI
 /// - The Agent panel's, in `DriverAgent.swift`: `agent-show`, `agent-all <on|off>`, `agent-stand-in`, `agent-send`,
 ///   events as the agent would say them (`agent-say`, `agent-think`, `agent-tool`, `agent-tool-end`, `agent-done`,
 ///   `agent-fail`, `agent-end`), `agent-wait`, `agent-state`, and `expect-agent…` checks.
+/// - The agent's other work (Settings › Agent and Apps, specialists, validators, the tour's threads), in
+///   `DriverAgentWork.swift`: each starts `ai-` or `expect-ai-`.
 /// - The lists' (filter, Saved Searches, Snooze until, Exclude), in `DriverLists.swift`: each starts `lists-`.
 /// - The diff's, in `DriverDiff.swift`: `diff-select`, `diff-drag`, `diff-click`, `diff-copy`, `diff-select-all`,
 ///   `diff-move`, `hide-whitespace`, `diff-state`, and `expect-copied`, `expect-diff-…` checks.
@@ -250,6 +252,8 @@ struct Driver: NSViewRepresentable {
             case let word where word.hasPrefix("diff-") || word.hasPrefix("expect-diff") || word == "hide-whitespace"
                 || word == "expect-copied":
                 return await diffStep(word, rest, in: window)
+            case let word where word.hasPrefix("ai-") || word.hasPrefix("expect-ai-"):
+                return await agentWorkStep(word, rest, in: window)
             case let word where word.hasPrefix("agent-") || word.hasPrefix("expect-agent"):
                 return await agentStep(word, rest)
             case let word where word.hasPrefix("lists-"):

@@ -294,6 +294,18 @@ enum AppCommands {
                    key: CommandKey("0", [.command, .option]), keywords: ["agent", "conversation", "queue"]) {
             $0.model.agent.aboutAll.toggle()
         },
+        AppCommand(id: "ask.specialists", name: "Review It with Specialists", place: MenuPlace(spot: .ask),
+                   keywords: ["agents", "review", "several", "findings"], symbol: "person.3",
+                   isEnabled: { $0.pull != nil && $0.model.agent.specialists.canStart }) { context in
+            guard let pull = context.pull else { return }
+            context.model.agent.shown = true
+            Task { await context.model.agent.specialists.start(pull) }
+        },
+        AppCommand(id: "ask.stop-specialists", name: "Stop the Specialists", place: MenuPlace(spot: .ask),
+                   keywords: ["cancel", "agents", "review"], symbol: "stop.circle",
+                   isEnabled: { $0.model.agent.specialists.running && !$0.model.agent.specialists.stopping }) {
+            $0.model.agent.specialists.stop()
+        },
     ] + (1...9).map { slot in
         // The first five about a pull request have ⌃⌥⌘1 to 5, since ⌃⌘ and ⌥⌘ digits are taken.
         AppCommand(id: "ask.pull-\(slot)", name: "Prompt \(slot) about the Pull Request",
@@ -367,6 +379,17 @@ enum AppCommands {
     } + [
         noteCommand("changes.delete-note", "Delete Note", MenuPlace(spot: .changes, section: 1),
                     key: CommandKey(key: .delete, [.command, .option]), keywords: ["remove"], .delete),
+        AppCommand(id: "changes.validate", name: "Validate the Comment…", place: MenuPlace(spot: .changes, section: 1),
+                   key: CommandKey("v", [.command, .option, .control]), keywords: ["check", "agent", "verdict", "note"],
+                   windowBound: true, isEnabled: { context in
+                       guard context.model.showsPullChanges, let changes = context.model.changes else { return false }
+                       return context.model.agent.validating.canValidate
+                           && !ValidateModel.targets(in: changes, file: nil).isEmpty
+                   }) { context in
+            guard let changes = context.model.changes else { return }
+            context.model.agent.validating.ask(in: changes, selected: context.model.reviewing.selectedNote,
+                                               file: context.model.reviewing.currentFile)
+        },
         AppCommand(id: "changes.viewed", name: "Mark File Viewed", place: MenuPlace(spot: .changes, section: 2),
                    key: CommandKey("v", [.command, .option]), keywords: ["seen", "done", "file"],
                    title: { context in

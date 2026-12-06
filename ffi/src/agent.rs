@@ -147,12 +147,7 @@ impl AgentSession {
     }
 }
 
-/// Where the agent works: this app's own, not the GPUI app's, since a Pi is given its MCP server in a file there,
-/// naming the data it's to read.
-fn agent_folder() -> Result<PathBuf, FfiError> {
-    let home = std::env::var_os("HOME").ok_or_else(|| FfiError::Other("No home folder.".into()))?;
-    Ok(PathBuf::from(home).join("Library/Caches/tech.phin.redpen.native/agent"))
-}
+use crate::agent_settings::agent_folder;
 
 impl Core {
     fn conversation_file(&self, topic: Option<&str>) -> PathBuf {
@@ -178,6 +173,31 @@ impl Core {
                 _ => None,
             })
             .collect())
+    }
+
+    /// When the conversation about `topic` was last written, in milliseconds since 1970; zero for none. `redpen review`,
+    /// a review by specialists and a validator add to it from outside the panel, so the panel reads it again when
+    /// this changes.
+    pub fn agent_transcript_stamp(&self, topic: Option<String>) -> i64 {
+        std::fs::metadata(self.conversation_file(topic.as_deref()))
+            .and_then(|meta| meta.modified())
+            .ok()
+            .and_then(|at| at.duration_since(std::time::UNIX_EPOCH).ok())
+            .map_or(0, |since| {
+                i64::try_from(since.as_millis()).unwrap_or(i64::MAX)
+            })
+    }
+
+    /// Adds what was asked and answered to the conversation about `topic`, as `redpen review` keeps a review it ran
+    /// without the panel. The driver's stand-ins for the specialists answer through this.
+    pub fn record_in_conversation(
+        &self,
+        topic: Option<String>,
+        asked: String,
+        answered: String,
+    ) -> Result<(), FfiError> {
+        let file = self.conversation_file(topic.as_deref());
+        transcript::append(&file, &[Entry::You(asked), Entry::Agent(answered)]).map_err(disk(&file))
     }
 
     /// The agent chosen in Settings, by name.
@@ -211,8 +231,15 @@ impl Core {
             .args(["mcp"])
             .agent_variable("REDPEN_AGENT")
             .env("REDPEN_SETTINGS", settings_file.to_string_lossy());
-        let briefing = Briefing::new(redpen_core::agent::prompt("redpen"), redpen)
-            .with_servers(settings.mcp.iter().map(|server| server.to_server()));
+        // Your MCP servers, then the other apps you've allowed in Settings › Apps, as the GPUI panel gives them.
+        let mut servers: Vec<Server> = settings
+            .mcp
+            .iter()
+            .map(|server| server.to_server())
+            .collect();
+        servers.extend(settings.apps.servers(&crate::agent_settings::found_apps()));
+        let briefing =
+            Briefing::new(redpen_core::agent::prompt("redpen"), redpen).with_servers(servers);
 
         path::link_command(&folder, "redpen", &binary).map_err(disk(&folder))?;
         let search = path::search_path(&folder.join("bin"));
@@ -357,6 +384,41 @@ mod tests {
         );
         assert_eq!(event(&Heard::Session("abc".into())), None);
         assert_eq!(event(&Heard::Answer("{}".into())), None);
+    }
+
+    #[test]
+    fn what_redpen_review_adds_to_a_conversation_is_read_and_its_stamp_moves() {
+        let folder = std::env::temp_dir().join(format!("redpen-ffi-stamp-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).unwrap();
+        let core = Core::over(
+            redpen_core::database::Database::in_memory().unwrap(),
+            folder.clone(),
+        );
+        let topic = Some("acme/api#7".to_string());
+        assert_eq!(core.agent_transcript_stamp(topic.clone()), 0);
+        // As `redpen review` keeps its answer: in the conversations beside the settings it was pointed at.
+        let file = transcript::file(&folder.join("conversations"), topic.as_deref());
+        transcript::append(
+            &file,
+            &[
+                Entry::You("/review".into()),
+                Entry::Agent("Looks fine.".into()),
+            ],
+        )
+        .unwrap();
+        assert!(core.agent_transcript_stamp(topic.clone()) > 0);
+        assert_eq!(
+            core.agent_transcript(topic).unwrap(),
+            [
+                AgentLine::You {
+                    text: "/review".into()
+                },
+                AgentLine::Agent {
+                    text: "Looks fine.".into()
+                }
+            ]
+        );
     }
 
     /// Asks the agent chosen in the settings at `REDPEN_TRY_AGENT` (a data folder) one thing, with the binary at

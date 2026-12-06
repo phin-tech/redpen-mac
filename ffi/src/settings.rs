@@ -55,7 +55,7 @@ pub struct SettingsRecord {
 /// How often a refresh may be asked for, in minutes, as the GPUI app offers.
 pub const REFRESH_MINUTES: [u32; 5] = [1, 3, 5, 10, 15];
 
-fn choice(kind: AgentKind) -> AgentChoice {
+pub(crate) fn choice(kind: AgentKind) -> AgentChoice {
     match kind {
         AgentKind::Claude => AgentChoice::Claude,
         AgentKind::Pi => AgentChoice::Pi,
@@ -65,7 +65,7 @@ fn choice(kind: AgentKind) -> AgentChoice {
     }
 }
 
-fn kind(choice: AgentChoice) -> AgentKind {
+pub(crate) fn kind(choice: AgentChoice) -> AgentKind {
     match choice {
         AgentChoice::Claude => AgentKind::Claude,
         AgentChoice::Pi => AgentKind::Pi,
@@ -85,12 +85,21 @@ impl Core {
     pub(crate) fn write_settings(&self, settings: &Settings) -> Result<(), FfiError> {
         let path = self.settings_file();
         settings.save(&path).map_err(saving)?;
-        if settings.clones.is_empty() {
+        // The same for what the Agent settings may empty: the models chosen, your MCP servers, the apps answered.
+        let ours =
+            toml::Table::try_from(settings).map_err(|error| FfiError::Other(format!("{error}")))?;
+        let emptied: Vec<&str> = ["clones", "chosen", "mcp", "apps", "acp"]
+            .into_iter()
+            .filter(|key| !ours.contains_key(*key))
+            .collect();
+        if !emptied.is_empty() {
             let text = std::fs::read_to_string(&path).map_err(saving)?;
             let mut table: toml::Table = text
                 .parse()
                 .map_err(|error| FfiError::Other(format!("{error}")))?;
-            if table.remove("clones").is_some() {
+            let before = table.len();
+            table.retain(|key, _| !emptied.contains(&key));
+            if table.len() != before {
                 let text =
                     toml::to_string(&table).map_err(|error| FfiError::Other(format!("{error}")))?;
                 write_atomically(&path, text.as_bytes()).map_err(saving)?;

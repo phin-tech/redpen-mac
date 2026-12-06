@@ -45,6 +45,8 @@ is a command's `key` there; add a key by adding it to its command.
 | ⌥⌘N, ⌥⌘E, ⌥⌘P, ⌥⌘⌫ | Add Note, Resolve or Reopen Note, Add to or Leave Out of Review, Delete Note | `commands` holds it to its item |
 | ⌃⌥1 … ⌃⌥4 | Ink: Wrong, Consider, Note, House Note | `commands` holds it to its item |
 | ⌥⌘V | Mark File Viewed | `commands` holds it to its item |
+| ⌃⌥⌘V | Validate the Comment… (Changes; the GPUI app's ⇧V, a single key the native diff doesn't take) | `commands` holds it to its item; `ai-validate…` steps |
+| Return in a tour stop's box | Ask the agent about that stop | `ai-tour-ask` sends as it does |
 | ⌘Return | Review… (in the changes; Add the note while one's being written) | `commands` holds it to its item |
 
 "Foreground" rows are SwiftUI key handling, which needs the app active; they wait for a run Sam allows.

@@ -14,6 +14,8 @@ struct AgentPanel: View {
         VStack(spacing: 0) {
             header(topic)
             Divider()
+            FoundAppsBanner(setup: agent.setup, agentName: agent.agentName)
+            AgentWorkBanner(model: model)
             if !agent.canStart {
                 Label(
                     "REDPEN_BINARY isn’t set, so no agent can be started. Run the app with scripts/run, which sets it.",
@@ -30,6 +32,14 @@ struct AgentPanel: View {
             composer(thread)
         }
         .background(Color(nsColor: .textBackgroundColor))
+        .task(id: topic) {
+            // What `redpen review`, the specialists or a validator add to the conversation shows while it's open.
+            await agent.setup.load()
+            while !Task.isCancelled {
+                await agent.readAgainIfChanged(topic)
+                try? await Task.sleep(for: .seconds(3))
+            }
+        }
     }
 
     private func header(_ topic: String?) -> some View {
@@ -63,7 +73,11 @@ struct AgentPanel: View {
     private func slashMatches(_ draft: String) -> [AgentPrompt] {
         guard draft.hasPrefix("/"), !draft.contains(where: \.isWhitespace) else { return [] }
         let typed = draft.dropFirst().lowercased()
-        return agent.prompts.filter { prompt in
+        // The specialists' review isn't a prompt, a message to one agent, so it's listed after them.
+        let specialists = AgentModel.specialistSlashes.map {
+            AgentPrompt(command: $0.command, name: $0.name, slash: $0.slash, text: "", scope: .pull)
+        }
+        return (agent.prompts + specialists).filter { prompt in
             prompt.slash.hasPrefix(typed) && (prompt.scope == .queue || model.pull != nil)
         }
     }
@@ -141,6 +155,10 @@ struct AgentPanel: View {
     private func choose(_ prompt: AgentPrompt, in thread: AgentThread) {
         thread.draft = ""
         slashAt = 0
+        if AgentModel.specialistSlashes.contains(where: { $0.command == prompt.command }) {
+            AppCommands.run(prompt.command, model)
+            return
+        }
         agent.ask(prompt, pull: model.pull)
     }
 }

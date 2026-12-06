@@ -115,6 +115,7 @@ final class AppModel {
         preferences = Preferences(engine: engine)
         agent = AgentModel(engine: engine)
         error = failure
+        agent.wire(to: self)
     }
 
     var place: Place {
@@ -246,6 +247,8 @@ struct Engine: Sendable {
     /// The engine over the folder of data `REDPEN_DATA` names, which `scripts/run` makes a copy of Red Pen's.
     static func open() throws -> Engine? {
         guard let folder = ProcessInfo.processInfo.environment["REDPEN_DATA"] else { return nil }
+        // Every `redpen` the agents run reads this copy: the specialists' collector is given only what this app has.
+        setenv("REDPEN_SETTINGS", "\(folder)/settings.toml", 1)
         return Engine(core: try Core.open(folder: folder))
     }
 

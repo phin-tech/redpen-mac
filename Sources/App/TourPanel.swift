@@ -6,6 +6,8 @@ import SwiftUI
 /// each of which scrolls the diff to its lines.
 struct TourPanel: View {
     let tour: TourView?
+    /// For a pull request's tour, its threads and the agent asked in them; none for Local Changes'.
+    var threads: TourThreads?
     let go: (TourStop) -> Void
     @State private var current: Int?
 
@@ -35,19 +37,31 @@ struct TourPanel: View {
                         Section(chapter.title) {
                             ForEach(chapter.stops, id: \.self) { index in
                                 StopRow(number: index + 1, stop: tour.stops[index]).tag(index)
+                                if current == index, let threads {
+                                    threads.view(UInt32(index)).selectionDisabled()
+                                }
                             }
                         }
                     }
                 }
                 .onChange(of: current) { _, index in
                     if let index, tour.stops.indices.contains(index) { go(tour.stops[index]) }
+                    threads?.thread.selectedStop = index.map { UInt32($0) }
                 }
+                .onChange(of: threads?.thread.selectedStop) { _, stop in
+                    if let stop, Int(stop) != current { pick(Int(stop), in: tour, proxy: proxy) }
+                }
+                .task(id: tour.id) { await threads?.thread.read(tour.id) }
             }
         } else {
             ContentUnavailableView {
                 Label("No Tour", systemImage: "map")
             } description: {
                 Text("Ask your agent for one: it makes it with `redpen tour`, and it shows here.")
+            } actions: {
+                if let threads, threads.canAsk {
+                    Button("Ask for a Tour") { threads.askForTour() }
+                }
             }
         }
     }

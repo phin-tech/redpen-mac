@@ -173,7 +173,7 @@ struct SettingsWindow: View {
             AppsSettingsPane(setup: model.agent.setup)
                 .tabItem { Label("Apps", systemImage: "puzzlepiece.extension") }
                 .tag(SettingsPane.apps)
-            ReviewingPane(preferences: preferences, around: model.around)
+            ReviewingPane(preferences: preferences, around: model.around, model: model)
                 .tabItem { Label("Reviewing", systemImage: "text.magnifyingglass") }
                 .tag(SettingsPane.reviewing)
         }
@@ -383,6 +383,7 @@ struct AddAccountSheet: View {
 struct ReviewingPane: View {
     @Bindable var preferences: Preferences
     let around: Around
+    let model: AppModel
     @State private var clones = ""
 
     var body: some View {
@@ -418,6 +419,7 @@ struct ReviewingPane: View {
                     ForEach(limited, id: \.self) { Text($0) }
                 }
             }
+            NoteStyleSection(model: model)
             OpenWithSection(around: around)
             HooksSection(around: around)
             ErrorFooter(preferences: preferences)

@@ -23,6 +23,16 @@ pub struct DiffNote {
     pub posted: bool,
     /// On Local Changes, so it goes to their agent in a Round rather than to a Forge.
     pub local: bool,
+    /// The note this answers, which it's shown under.
+    pub reply_to: Option<i64>,
+    /// The Forge's number for the review comment this is a draft answer to.
+    pub answers: Option<u64>,
+    /// The code it suggests putting in place of its lines; empty suggests removing them.
+    pub suggestion: Option<String>,
+    /// The code on its lines when it was written, which a suggestion is shown against.
+    pub code: String,
+    /// Its words have been changed since it was written.
+    pub edited: bool,
 }
 
 #[uniffi::export]
@@ -55,6 +65,11 @@ impl Core {
                     promoted: note.promoted,
                     posted: note.posted.is_some(),
                     local,
+                    reply_to: note.reply_to,
+                    answers: note.answers,
+                    suggestion: note.suggestion,
+                    code: note.code,
+                    edited: note.edited,
                 })
             })
             .collect())

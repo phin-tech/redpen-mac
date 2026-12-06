@@ -9,6 +9,9 @@ struct DiffView: NSViewRepresentable {
     @Binding var jumpToLine: LinePlace?
     /// Counts the Changes menu's Add Note, which opens the box under the selected line.
     var composeRequests = 0
+    /// Counts the View menu's moves through the diff, and says the last one asked.
+    var moves = 0
+    var move = DiffMove.nextChange
     let addNote: (_ path: String, _ line: DiffLine, _ ink: NoteInk, _ body: String) -> Void
     /// Says what's selected: a note, and the file it's in.
     var selected: (_ note: Int64?, _ file: String?) -> Void = { _, _ in }
@@ -29,6 +32,10 @@ struct DiffView: NSViewRepresentable {
         if composeRequests != controller.composeRequests {
             controller.composeRequests = composeRequests
             controller.compose(at: controller.selectedLineRow)
+        }
+        if moves != controller.moves {
+            controller.moves = moves
+            controller.go(move)
         }
         if let path = jumpToFile {
             controller.jump(to: path)
@@ -68,6 +75,7 @@ enum NoteAction {
 
 @MainActor enum Metrics {
     static let font = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
+    static let bold = NSFont.monospacedSystemFont(ofSize: 12, weight: .bold)
     static let character = ("0" as NSString).size(withAttributes: [.font: font]).width
     static let line: CGFloat = 18
     static let file: CGFloat = 34
@@ -78,12 +86,18 @@ enum NoteAction {
 
 @MainActor final class DiffController: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMenuDelegate {
     let scrollView = NSScrollView()
-    private let table = DiffTable()
+    let table = DiffTable()
     private let column = NSTableColumn(identifier: .init("diff"))
-    private var rows: [DiffRow] = []
+    private(set) var rows: [DiffRow] = []
     private var shown: (key: String, version: Int)?
     private var contentWidth: CGFloat = 0
     var composeRequests = 0
+    var moves = 0
+    /// The text selected across lines (`DiffSelection.swift`), and the drag making it.
+    var textSelection: TextSelection?
+    var dragging = false
+    var lastDrag: NSEvent?
+    var scrollTimer: Timer?
     var addNote: (String, DiffLine, NoteInk, String) -> Void = { _, _, _, _ in }
     var selected: (Int64?, String?) -> Void = { _, _ in }
     var act: (NoteAction, DiffNote) -> Void = { _, _ in }
@@ -111,7 +125,19 @@ enum NoteAction {
             guard let self, let note = note(at: table.selectedRow) else { return }
             act(.delete, note)
         }
-        table.copyLines = { [weak self] in self?.copySelection() }
+        table.copyLines = { [weak self] in self?.copyText() }
+        table.selectAllLines = { [weak self] in self?.selectAllText() }
+        table.move = { [weak self] move in self?.go(move) }
+        table.clearText = { [weak self] in
+            guard let self, textSelection != nil else { return false }
+            selectText(nil)
+            return true
+        }
+        table.mouseDownText = { [weak self] point, clicks, extending in
+            self?.textMouseDown(at: point, clicks: clicks, extending: extending) ?? false
+        }
+        table.mouseDraggedText = { [weak self] event in self?.textMouseDragged(event) }
+        table.mouseUpText = { [weak self] in self?.textMouseUp() }
         let menu = NSMenu()
         menu.delegate = self
         table.menu = menu
@@ -143,6 +169,8 @@ enum NoteAction {
         let origin = scrollView.contentView.bounds.origin
         let selectedNote = note(at: table.selectedRow)?.id
         shown = (key, changes.version)
+        // The rows are made again, so a selection's row numbers would point at other lines.
+        textSelection = nil
         rows = []
         var longest = 0
         var unplaced = Dictionary(grouping: changes.notes, by: \.path)
@@ -154,7 +182,7 @@ enum NoteAction {
             if viewed { continue }
             for line in file.lines {
                 rows.append(.line(path: file.path, line))
-                longest = max(longest, line.text.utf16.count)
+                longest = max(longest, LineCell.columns(of: line.text))
                 let isHere = { (onOld: Bool, number: UInt32) in
                     (onOld ? line.old : line.new) == number && (onOld ? line.new == nil || line.kind == .context : true)
                 }
@@ -235,6 +263,7 @@ enum NoteAction {
             } else { false }
         }) else { return }
         rows.insert(.composer(path: path, line), at: at + 1)
+        shiftSelection(from: at + 1, by: 1)
         table.insertRows(at: [at + 1], withAnimation: .slideDown)
         table.scrollRowToVisible(at + 1)
     }
@@ -242,6 +271,7 @@ enum NoteAction {
     private func closeComposer() {
         guard let at = rows.firstIndex(where: { if case .composer = $0 { true } else { false } }) else { return }
         rows.remove(at: at)
+        shiftSelection(from: at + 1, by: -1)
         table.removeRows(at: [at], withAnimation: .slideUp)
         table.window?.makeFirstResponder(table)
     }
@@ -261,6 +291,10 @@ enum NoteAction {
         }
         switch rows[row] {
         case .line(_, let line) where line.kind != .hunk:
+            if selectedText != nil, let selection = textSelection,
+               (selection.start.row...selection.end.row).contains(row) {
+                _ = add("Copy", #selector(copyTextClicked), false)
+            }
             _ = add("Add Note", #selector(noteClicked), false)
             _ = add("Copy Lines", #selector(copyClicked), false)
         case .note(let note):
@@ -303,9 +337,10 @@ enum NoteAction {
 
     @objc private func copyPathClicked(_ item: NSMenuItem) {
         guard let path = item.representedObject as? String else { return }
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(path, forType: .string)
+        DiffPasteboard.put(path)
     }
+
+    @objc private func copyTextClicked() { copyText() }
 
     func tableViewSelectionDidChange(_ notification: Notification) {
         let row = table.selectedRow
@@ -322,13 +357,82 @@ enum NoteAction {
         copySelection()
     }
 
-    private func copySelection() {
+    /// Copies the selected rows' lines whole, for a selection of rows rather than of text.
+    func copySelection() {
         let text = table.selectedRowIndexes.compactMap { index -> String? in
             if case .line(_, let line) = rows[index] { line.text } else { nil }
         }
         guard !text.isEmpty else { return }
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(text.joined(separator: "\n"), forType: .string)
+        DiffPasteboard.put(text.joined(separator: "\n"))
+    }
+
+    // MARK: Moving through the diff
+
+    /// The row being read: the selected one, or the first on screen.
+    private var currentRow: Int {
+        table.selectedRow >= 0 ? table.selectedRow : table.rows(in: table.visibleRect).location
+    }
+
+    private func isChange(_ row: Int) -> Bool {
+        guard case .line(_, let line) = rows[safe: row] else { return false }
+        return line.kind == .added || line.kind == .removed
+    }
+
+    /// Whether `row` begins a change: a run of removed and added lines, with notes under them part of it.
+    private func startsChange(_ row: Int) -> Bool {
+        guard isChange(row) else { return false }
+        var before = row - 1
+        while before >= 0, case .note = rows[before] { before -= 1 }
+        while before >= 0, case .comment = rows[before] { before -= 1 }
+        return !isChange(before)
+    }
+
+    private func isFileRow(_ row: Int) -> Bool {
+        if case .file = rows[safe: row] { true } else { false }
+    }
+
+    /// Goes to the next or previous change or file, selecting its first line, so `n` notes on it.
+    func go(_ move: DiffMove) {
+        guard !rows.isEmpty else { return }
+        let here = currentRow
+        let target: Int? = switch move {
+        case .nextChange: rows.indices.first { $0 > here && startsChange($0) }
+        case .previousChange: rows.indices.last { $0 < here && startsChange($0) }
+        case .nextFile: rows.indices.first { $0 > here && isFileRow($0) }
+        case .previousFile: rows.indices.last { $0 < here && isFileRow($0) }
+        }
+        guard let target else { NSSound.beep(); return }
+        selectText(nil)
+        table.selectRowIndexes([target], byExtendingSelection: false)
+        switch move {
+        case .nextFile, .previousFile:
+            let top = table.rect(ofRow: target).minY - scrollView.contentInsets.top
+            scrollView.contentView.scroll(to: NSPoint(x: 0, y: max(0, top)))
+            scrollView.reflectScrolledClipView(scrollView.contentView)
+        case .nextChange, .previousChange:
+            // A change already in view stays put; one out of it is brought a third of the way down.
+            let rect = table.rect(ofRow: target)
+            let visible = scrollView.contentView.bounds
+            if !visible.contains(rect) {
+                let top = max(0, rect.minY - visible.height / 3)
+                scrollView.contentView.scroll(to: NSPoint(x: visible.minX, y: top))
+                scrollView.reflectScrolledClipView(scrollView.contentView)
+            }
+        }
+        table.window?.makeFirstResponder(table)
+    }
+
+    /// What's selected, said for a driven run's checks: the row's file and line, or the selected text.
+    var selectionSaid: String {
+        let row = table.selectedRow
+        let place: String = switch rows[safe: row] {
+        case .line(let path, let line)?:
+            "\(path):\(line.new.map { "\($0)" } ?? "-\(line.old ?? 0)")"
+        case .file(let file, _)?: "\(file.path)"
+        case .note(let note)?: "note \(note.id)"
+        default: "none"
+        }
+        return place
     }
 
     func numberOfRows(in tableView: NSTableView) -> Int { rows.count }
@@ -365,6 +469,7 @@ enum NoteAction {
         case .line(_, let line):
             let cell = reuse(LineCell.self, "line")
             cell.line = line
+            cell.selection = selected(in: row)
             return cell
         case .note(let note):
             return Visible(NoteCell(note: note)) { [weak self] in self?.scrollView.contentSize.width ?? 0 }
@@ -379,6 +484,15 @@ enum NoteAction {
                 cancel: { [weak self] in self?.closeComposer() }))
             return Visible(composer) { [weak self] in self?.scrollView.contentSize.width ?? 0 }
         }
+    }
+
+    /// A selected row is marked by a bar down its left edge and a faint wash, so selected text over it still reads.
+    func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
+        let identifier = NSUserInterfaceItemIdentifier("row")
+        if let view = tableView.makeView(withIdentifier: identifier, owner: nil) as? DiffRowView { return view }
+        let view = DiffRowView()
+        view.identifier = identifier
+        return view
     }
 
     private func reuse<Cell: NSView>(_ type: Cell.Type, _ name: String) -> Cell {
@@ -422,25 +536,143 @@ final class DiffTable: NSTableView {
     var noteOnSelection: () -> Void = {}
     var deleteSelection: () -> Void = {}
     var copyLines: () -> Void = {}
+    var selectAllLines: () -> Void = {}
+    var move: (DiffMove) -> Void = { _ in }
+    /// Takes the text selection away, saying whether there was one.
+    var clearText: () -> Bool = { false }
+    var mouseDownText: (_ point: NSPoint, _ clicks: Int, _ extending: Bool) -> Bool = { _, _, _ in false }
+    var mouseDraggedText: (NSEvent) -> Void = { _ in }
+    var mouseUpText: () -> Void = {}
+    private var selectingText = false
 
     override func keyDown(with event: NSEvent) {
         let plain = event.modifierFlags.intersection([.command, .option, .control]).isEmpty
-        if plain && (event.charactersIgnoringModifiers == "n" || event.keyCode == 36) {
+        let key = event.charactersIgnoringModifiers ?? ""
+        if plain && (key == "n" || event.keyCode == 36) {
             noteOnSelection()
         } else if plain && (event.keyCode == 51 || event.keyCode == 117) {
             // Delete and Forward Delete take the selected note away, as in a list; Undo brings it back.
             deleteSelection()
+        } else if plain, let wanted = Self.moves[event.characters ?? ""] {
+            move(wanted)
+        } else if plain && event.keyCode == 53 && clearText() {
+            // Escape takes a text selection away first, before anything around the diff has it.
         } else {
             super.keyDown(with: event)
         }
     }
 
+    /// The reader's keys for moving, as in a pager: j and k from change to change, J and K from file to file.
+    private static let moves: [String: DiffMove] = [
+        "j": .nextChange, "k": .previousChange, "J": .nextFile, "K": .previousFile,
+    ]
+
+    override func mouseDown(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        selectingText = mouseDownText(point, event.clickCount, event.modifierFlags.contains(.shift))
+        // A double click in the code selects a word, as text does; elsewhere it's the table's, which opens a note.
+        if !selectingText { super.mouseDown(with: event) }
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        if selectingText { mouseDraggedText(event) } else { super.mouseDragged(with: event) }
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        if selectingText {
+            selectingText = false
+            mouseUpText()
+        } else {
+            super.mouseUp(with: event)
+        }
+    }
+
+    /// Over the code, the pointer is a text cursor, as it is over any text that can be selected.
+    override func resetCursorRects() {
+        super.resetCursorRects()
+        addCursorRect(NSRect(x: Metrics.gutter, y: visibleRect.minY, width: max(0, bounds.width - Metrics.gutter),
+                             height: visibleRect.height), cursor: .iBeam)
+    }
+
     @objc func copy(_ sender: Any?) { copyLines() }
+    override func selectAll(_ sender: Any?) { selectAllLines() }
+}
+
+/// A selected row: a bar in the accent colour down its left edge and a faint wash of it, rather than the list's solid
+/// highlight, which would hide selected text and the diff's own colours.
+final class DiffRowView: NSTableRowView {
+    override func drawSelection(in dirtyRect: NSRect) {
+        let accent = NSColor.controlAccentColor
+        accent.withAlphaComponent(isEmphasized ? 0.12 : 0.06).setFill()
+        bounds.fill(using: .sourceOver)
+        (isEmphasized ? accent : NSColor.tertiaryLabelColor).setFill()
+        NSRect(x: 0, y: 0, width: 3, height: bounds.height).fill()
+    }
+
+    // The cells draw their own text in their own colours, selected or not.
+    override var interiorBackgroundStyle: NSView.BackgroundStyle { .normal }
 }
 
 final class LineCell: NSView {
     var line: DiffLine? { didSet { needsDisplay = true; setAccessibilityLabel(line?.text) } }
+    /// The part of the line selected as text, and whether the selection runs on to the next line.
+    var selection: (Range<Int>, throughEnd: Bool)? {
+        didSet {
+            if oldValue?.0 != selection?.0 || oldValue?.throughEnd != selection?.throughEnd { needsDisplay = true }
+        }
+    }
     override var isFlipped: Bool { true }
+
+    /// Where the code starts: past the line numbers and the mark.
+    static let textX = Metrics.gutter + 4
+    private static let tabColumns = 4
+
+    /// Tabs are kept in the text, so copying gives the code as written, and drawn every four columns.
+    private static let paragraph: NSParagraphStyle = {
+        let style = NSMutableParagraphStyle()
+        style.tabStops = []
+        style.defaultTabInterval = CGFloat(tabColumns) * Metrics.character
+        style.lineBreakMode = .byClipping
+        return style
+    }()
+
+    /// How many columns `text` takes, with each tab to the next stop.
+    static func columns(of text: String) -> Int {
+        var columns = 0
+        for unit in text.utf16 {
+            columns = unit == 9 ? (columns / tabColumns + 1) * tabColumns : columns + 1
+        }
+        return columns
+    }
+
+    /// The line's text in its syntax colours.
+    static func attributed(_ line: DiffLine) -> NSAttributedString {
+        let color: NSColor = line.kind == .hunk ? .secondaryLabelColor : .labelColor
+        let text = NSMutableAttributedString(
+            string: line.text, attributes: [.font: Metrics.font, .foregroundColor: color, .paragraphStyle: paragraph])
+        for span in line.spans {
+            let range = NSRange(location: Int(span.start), length: Int(span.length))
+            guard NSMaxRange(range) <= text.length else { continue }
+            text.addAttribute(.foregroundColor, value: span.kind.color, range: range)
+            if span.kind == .heading { text.addAttribute(.font, value: Metrics.bold, range: range) }
+        }
+        return text
+    }
+
+    /// The offset in `line`'s text nearest `x`, in the table's points.
+    static func offset(in line: DiffLine, at x: CGFloat) -> Int {
+        let typeset = CTLineCreateWithAttributedString(attributed(line))
+        let offset = CTLineGetStringIndexForPosition(typeset, CGPoint(x: x - textX, y: 0))
+        return offset == kCFNotFound ? 0 : min(max(offset, 0), line.text.utf16.count)
+    }
+
+    /// The word around `offset`, as a double click selects it.
+    static func word(in line: DiffLine, at offset: Int) -> Range<Int> {
+        let text = NSAttributedString(string: line.text)
+        guard text.length > 0 else { return 0..<0 }
+        let range = text.doubleClick(at: min(offset, text.length - 1))
+        return range.location..<NSMaxRange(range)
+    }
 
     override func draw(_ dirtyRect: NSRect) {
         guard let line else { return }
@@ -460,14 +692,16 @@ final class LineCell: NSView {
             let text = "\(number)" as NSString
             text.draw(at: NSPoint(x: right - text.size(withAttributes: numbers).width, y: 1), withAttributes: numbers)
         }
-        let color: NSColor = line.kind == .hunk ? .secondaryLabelColor : .labelColor
-        let text = NSMutableAttributedString(
-            string: line.text, attributes: [.font: Metrics.font, .foregroundColor: color])
-        for span in line.spans {
-            let range = NSRange(location: Int(span.start), length: Int(span.length))
-            if NSMaxRange(range) <= text.length {
-                text.addAttribute(.foregroundColor, value: span.kind.color, range: range)
-            }
+        let text = Self.attributed(line)
+        if let (range, throughEnd) = selection {
+            let typeset = CTLineCreateWithAttributedString(text)
+            let from = CTLineGetOffsetForStringIndex(typeset, range.lowerBound, nil)
+            let to = throughEnd ? bounds.width - Self.textX
+                : CTLineGetOffsetForStringIndex(typeset, range.upperBound, nil)
+            let focused = window?.firstResponder === superview?.superview
+            (focused ? NSColor.selectedTextBackgroundColor : .unemphasizedSelectedTextBackgroundColor).setFill()
+            NSRect(x: Self.textX + from, y: 0, width: max(to - from, 0),
+                   height: bounds.height).fill()
         }
         let mark = switch line.kind {
         case .added: "+"
@@ -475,7 +709,7 @@ final class LineCell: NSView {
         default: ""
         }
         (mark as NSString).draw(at: NSPoint(x: Metrics.gutter - 8, y: 1), withAttributes: numbers)
-        text.draw(at: NSPoint(x: Metrics.gutter + 4, y: 1))
+        text.draw(at: NSPoint(x: Self.textX, y: 1))
     }
 }
 
@@ -489,6 +723,8 @@ extension SpanKind {
         case .function: .systemBlue
         case .constant: .systemPurple
         case .attribute: .systemOrange
+        case .property: .systemIndigo
+        case .heading: .labelColor
         }
     }
 }

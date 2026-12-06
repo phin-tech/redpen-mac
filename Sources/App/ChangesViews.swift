@@ -86,7 +86,7 @@ struct ChangesPane: View {
     var body: some View {
         DiffView(
             changes: changes, jumpToFile: $model.jumpToFile, jumpToLine: $model.jumpToLine,
-            composeRequests: model.reviewing.composeRequests,
+            composeRequests: model.reviewing.composeRequests, moves: model.diff.moves, move: model.diff.move,
             addNote: { path, line, ink, body in
                 Task { await model.addNote(path: path, line: line, ink: ink, body: body) }
             },

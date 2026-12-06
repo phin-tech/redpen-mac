@@ -27,7 +27,7 @@ mod tour;
 pub use accounts::{AccountRow, ForgeKind};
 pub use agent::{AgentEvent, AgentLine, AgentListener, AgentSession};
 pub use conversation::{Said, SaidKind};
-pub use diff::{DiffFile, DiffLine, LineKind, Span, SpanKind, parse_patch};
+pub use diff::{DiffFile, DiffLine, LineKind, Span, SpanKind, ignore_whitespace, parse_patch};
 pub use forge::{CheckRow, Progress, Refreshed};
 pub use holds::Snooze;
 pub use local::LocalChanges;

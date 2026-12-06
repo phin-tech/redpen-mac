@@ -211,14 +211,15 @@ enum DiffRow {
             cell.line = line
             return cell
         case .note(let note):
-            return NoteCell(note: note)
+            return Visible(NoteCell(note: note)) { [weak self] in self?.scrollView.contentSize.width ?? 0 }
         case .composer(let path, let line):
-            return NSHostingView(rootView: Composer(
+            let composer = NSHostingView(rootView: Composer(
                 save: { [weak self] body in
                     self?.closeComposer()
                     self?.addNote(path, line, body)
                 },
                 cancel: { [weak self] in self?.closeComposer() }))
+            return Visible(composer) { [weak self] in self?.scrollView.contentSize.width ?? 0 }
         }
     }
 
@@ -228,6 +229,30 @@ enum DiffRow {
         let cell = Cell()
         cell.identifier = identifier
         return cell
+    }
+}
+
+/// A row as wide as the diff you can see rather than its longest line, so a note's words and the composer's buttons
+/// aren't off to the right.
+final class Visible: NSView {
+    private let content: NSView
+    private let width: () -> CGFloat
+
+    init(_ content: NSView, width: @escaping () -> CGFloat) {
+        self.content = content
+        self.width = width
+        super.init(frame: .zero)
+        addSubview(content)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not made from a nib") }
+
+    override func layout() {
+        super.layout()
+        let visible = width()
+        content.frame = NSRect(x: 0, y: 0, width: visible > 0 ? min(bounds.width, visible) : bounds.width,
+                               height: bounds.height)
     }
 }
 

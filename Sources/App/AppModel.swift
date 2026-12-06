@@ -201,10 +201,13 @@ final class AppModel {
             let (local, files) = try await engine.changes(folder)
             let notes = try await engine.notes(local)
             let tour = try await engine.tour(local)
+            let previousFolder = changes?.folder
             // Another folder may have been chosen while this one was read.
             guard destination == .local(folder) else { return }
             loads += 1
             changes = Changes(local: local, folder: folder, files: files, notes: notes, tour: tour, version: loads)
+            // The inspector is the tour's; with none it would only say so, taking the diff's room.
+            if changes?.folder != previousFolder { showsTour = tour != nil }
             error = nil
             let lines = files.reduce(0) { $0 + $1.lines.count }
             log("read and parsed \(files.count) files, \(lines) rows in \(started.duration(to: .now))")
@@ -249,10 +252,10 @@ final class AppModel {
 struct Engine: Sendable {
     let core: Core
 
-    /// The engine over the database `REDPEN_DB` names, which `scripts/run` makes a copy of Red Pen's.
+    /// The engine over the folder of data `REDPEN_DATA` names, which `scripts/run` makes a copy of Red Pen's.
     static func open() throws -> Engine? {
-        guard let path = ProcessInfo.processInfo.environment["REDPEN_DB"] else { return nil }
-        return Engine(core: try Core.open(path: path))
+        guard let folder = ProcessInfo.processInfo.environment["REDPEN_DATA"] else { return nil }
+        return Engine(core: try Core.open(folder: folder))
     }
 
     @concurrent func queue() async throws -> [QueueSection] {

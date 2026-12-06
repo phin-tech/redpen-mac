@@ -1,0 +1,194 @@
+import AppKit
+import SwiftUI
+
+/// Drives the app without it coming forward, for captures and checks: with `REDPEN_STEPS` set, the window is put off
+/// every screen and ignores the mouse, the steps run in order, and the app quits with a failure if any check failed.
+///
+/// Steps are separated by `;`, each a word and what it's given:
+///
+/// - `wait [seconds]`: half a second unless said.
+/// - `place <everything|review|team|yours|following|picked>`, `select <key|first>`, `local <folder>`: what's shown.
+/// - `note <words>`: a note on the first added line of the open changes. `line <path>:<n>`: goes to a line of them.
+/// - `hold <later|tomorrow|monday|dismiss>`: the selected pull request.
+/// - `undo`, `redo`: the window's.
+/// - `key <keys>`: typed into the window's focused view, a character at a time, or one named key (`return`,
+///   `escape`, `tab`), with `cmd-` before it for ⌘.
+/// - `expect-rows <n>`, `expect-selected <key|none>`, `expect-notes <n>`: checks, said as `ok` or `FAILED` on stderr.
+/// - `state`: what's shown, on stderr. `rows`: each table's row heights, on stderr.
+/// - `shot <png>`: the window as it is. `quit`: ends, as the last step does.
+///
+/// A slice of the app that needs a step adds a `case` to `run(_:_:)`; the rest of the file stays as it is.
+struct Driver: NSViewRepresentable {
+    static var steps: String? { ProcessInfo.processInfo.environment["REDPEN_STEPS"] }
+    static var isDriving: Bool { steps != nil }
+    let model: AppModel
+
+    func makeNSView(context: Context) -> NSView { Probe(model: model) }
+    func updateNSView(_ view: NSView, context: Context) {}
+
+    final class Probe: NSView {
+        private let model: AppModel
+        private var started = false
+        private var failures = 0
+
+        init(model: AppModel) {
+            self.model = model
+            super.init(frame: .zero)
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) { fatalError("not made from a nib") }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            guard let window, let steps = Driver.steps, !started else { return }
+            started = true
+            // Off every screen rather than see-through, so lists lay out as they do in a window you can see.
+            window.ignoresMouseEvents = true
+            window.setFrameOrigin(NSPoint(x: -20_000, y: -20_000))
+            let parsed = steps.split(separator: ";").map {
+                $0.trimmingCharacters(in: .whitespaces).split(separator: " ", maxSplits: 1).map(String.init)
+            }.filter { !$0.isEmpty }
+            Task {
+                // The lists are read as the window opens.
+                while !model.loaded && model.error == nil { try? await Task.sleep(for: .milliseconds(50)) }
+                for step in parsed {
+                    say("> \(step.joined(separator: " "))")
+                    if await !run(step[0], step.count > 1 ? step[1] : "", in: window) { break }
+                }
+                exit(failures == 0 ? 0 : 1)
+            }
+        }
+
+        /// Runs one step; false ends the run.
+        private func run(_ word: String, _ rest: String, in window: NSWindow) async -> Bool {
+            switch word {
+            case "wait":
+                try? await Task.sleep(for: .seconds(Double(rest) ?? 0.5))
+            case "place":
+                guard let place = Place(rawValue: rest) else { return fail("no place \(rest)") }
+                model.destination = .place(place)
+            case "select":
+                model.selectedPull = rest == "first" ? model.visibleSections.first?.pulls.first?.key : rest
+            case "local":
+                model.open(folder: rest)
+                while model.changes?.folder != rest && model.error == nil {
+                    try? await Task.sleep(for: .milliseconds(50))
+                }
+            case "note":
+                guard let file = model.changes?.files.first,
+                      let line = file.lines.first(where: { $0.kind == .added })
+                else { return fail("no added line to note on") }
+                await model.addNote(path: file.path, line: line, body: rest)
+            case "line":
+                let parts = rest.split(separator: ":")
+                guard parts.count == 2, let number = UInt32(parts[1]) else { return fail("line wants path:n") }
+                model.jumpToLine = LinePlace(path: String(parts[0]), line: number, oldSide: false)
+                try? await Task.sleep(for: .seconds(0.5))
+            case "expect-notes":
+                let notes = model.changes?.notes.count ?? 0
+                check(notes == Int(rest), "\(notes) notes, expected \(rest)")
+            case "hold":
+                guard let pull = model.pull else { return fail("nothing selected to hold") }
+                let snooze: Snooze? = switch rest {
+                case "later": .later
+                case "tomorrow": .tomorrow
+                case "monday": .monday
+                default: nil
+                }
+                await model.hold(pull, snooze)
+            case "undo":
+                model.undoManager?.undo()
+                try? await Task.sleep(for: .seconds(0.5))
+            case "redo":
+                model.undoManager?.redo()
+                try? await Task.sleep(for: .seconds(0.5))
+            case "key":
+                type(rest, in: window)
+                try? await Task.sleep(for: .seconds(0.3))
+            case "expect-rows":
+                let rows = model.visibleSections.reduce(0) { $0 + $1.pulls.count }
+                check(rows == Int(rest), "\(rows) rows, expected \(rest)")
+            case "expect-selected":
+                let selected = model.selectedPull ?? "none"
+                check(selected == rest, "selected \(selected), expected \(rest)")
+            case "state":
+                let rows = model.visibleSections.reduce(0) { $0 + $1.pulls.count }
+                say("place \(model.place.rawValue), \(rows) rows, selected \(model.selectedPull ?? "none"), "
+                    + "changes \(model.changes.map { "\($0.files.count) files, \($0.notes.count) notes" } ?? "none"), "
+                    + "error \(model.error ?? "none")")
+            case "rows":
+                report(window.contentView)
+            case "shot":
+                // A window off every screen may not have drawn yet, and a list measures its rows as it draws them.
+                window.contentView?.layoutSubtreeIfNeeded()
+                window.display()
+                try? await Task.sleep(for: .seconds(0.5))
+                save(window, to: rest)
+            case "quit":
+                return false
+            default:
+                return fail("no step \(word)")
+            }
+            return true
+        }
+
+        private func type(_ keys: String, in window: NSWindow) {
+            let command = keys.hasPrefix("cmd-")
+            let key = command ? String(keys.dropFirst(4)) : keys
+            let named: [String: (String, UInt16)] = ["return": ("\r", 36), "escape": ("\u{1b}", 53), "tab": ("\t", 48)]
+            let strokes = named[key].map { [$0] } ?? key.map { (String($0), UInt16(0)) }
+            for (characters, code) in strokes {
+                for type in [NSEvent.EventType.keyDown, .keyUp] {
+                    if let event = NSEvent.keyEvent(
+                        with: type, location: .zero, modifierFlags: command ? .command : [], timestamp: 0,
+                        windowNumber: window.windowNumber, context: nil, characters: characters,
+                        charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code)
+                    {
+                        // A button's shortcut is a key equivalent, which the window offers its views first.
+                        if command, type == .keyDown { _ = window.performKeyEquivalent(with: event) } else if !command {
+                            window.sendEvent(event)
+                        }
+                    }
+                }
+            }
+        }
+
+        private func check(_ passed: Bool, _ what: String) {
+            if !passed { failures += 1 }
+            say("\(passed ? "ok" : "FAILED"): \(what)")
+        }
+
+        private func fail(_ why: String) -> Bool {
+            check(false, why)
+            return false
+        }
+
+        private func say(_ line: String) {
+            FileHandle.standardError.write(Data("\(line)\n".utf8))
+        }
+
+        /// Says how tall each table's rows are, to tell a capture's mistakes from the layout's own.
+        private func report(_ view: NSView?) {
+            guard let view else { return }
+            if let table = view as? NSTableView, table.numberOfRows > 0 {
+                let heights = (0..<min(table.numberOfRows, 8)).map { Int(table.rect(ofRow: $0).height) }
+                say("table at x \(Int(view.convert(view.bounds, to: nil).minX)): \(table.numberOfRows) rows, "
+                    + "heights \(heights)")
+            }
+            view.subviews.forEach(report)
+        }
+
+        private func save(_ window: NSWindow, to path: String) {
+            guard let view = window.contentView?.superview,
+                  let image = view.bitmapImageRepForCachingDisplay(in: view.bounds)
+            else { return }
+            view.cacheDisplay(in: view.bounds, to: image)
+            do {
+                try image.representation(using: .png, properties: [:])?.write(to: URL(filePath: path))
+            } catch {
+                check(false, "couldn't save \(path): \(error)")
+            }
+        }
+    }
+}

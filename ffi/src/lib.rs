@@ -5,11 +5,12 @@
 //! each area's calls are an `impl Core` in a module of its own. Every call blocks, reading a database, running git or
 //! asking a Forge; Swift makes them off the main thread.
 
-use std::path::Path;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use redpen_core::database::Database;
 
+mod agent;
 mod conversation;
 mod diff;
 mod forge;
@@ -19,6 +20,7 @@ mod notes;
 mod queue;
 mod tour;
 
+pub use agent::{AgentEvent, AgentLine, AgentListener, AgentSession};
 pub use conversation::{Said, SaidKind};
 pub use diff::{DiffFile, DiffLine, LineKind, Span, SpanKind, parse_patch};
 pub use forge::{CheckRow, Progress, Refreshed};
@@ -41,26 +43,31 @@ pub enum FfiError {
     Other(String),
 }
 
-/// Red Pen's engine, over one database.
+/// Red Pen's engine, over one folder of data, laid out as `~/.config/redpen` is: `data.sqlite`, `settings.toml`
+/// and `conversations/`.
 #[derive(uniffi::Object)]
 pub struct Core {
     // A connection can move between threads but not be shared, and Swift calls from whichever thread it's on.
     database: Mutex<Database>,
+    folder: PathBuf,
 }
 
 #[uniffi::export]
 impl Core {
-    /// Opens the database at `path`, bringing it up to date, which is why the app is given a copy.
+    /// Opens the data in `folder`, bringing its database up to date, which is why the app is given a copy.
     #[uniffi::constructor]
-    pub fn open(path: String) -> Result<Arc<Self>, FfiError> {
-        Ok(Arc::new(Self::over(Database::open(Path::new(&path))?)))
+    pub fn open(folder: String) -> Result<Arc<Self>, FfiError> {
+        let folder = PathBuf::from(folder);
+        let database = Database::open(&folder.join("data.sqlite"))?;
+        Ok(Arc::new(Self::over(database, folder)))
     }
 }
 
 impl Core {
-    fn over(database: Database) -> Self {
+    fn over(database: Database, folder: PathBuf) -> Self {
         Self {
             database: Mutex::new(database),
+            folder,
         }
     }
 
@@ -73,6 +80,9 @@ impl Core {
 
     #[cfg(test)]
     fn in_memory() -> Self {
-        Self::over(Database::in_memory().expect("an empty database in memory"))
+        Self::over(
+            Database::in_memory().expect("an empty database in memory"),
+            std::env::temp_dir().join("redpen-ffi-tests"),
+        )
     }
 }

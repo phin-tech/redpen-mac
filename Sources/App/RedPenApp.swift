@@ -9,7 +9,7 @@ struct RedPenApp: App {
         Window("Red Pen", id: "main") {
             RootView(model: model)
                 .frame(minWidth: 900, minHeight: 500)
-                .background(Snapshot(model: model))
+                .background(Driver(model: model))
         }
         .defaultSize(width: 1280, height: 800)
         .commands {
@@ -38,7 +38,7 @@ struct RedPenApp: App {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillFinishLaunching(_ notification: Notification) {
         // A capture run takes neither the Dock nor the focus.
-        guard Snapshot.path != nil else { return }
+        guard Driver.isDriving else { return }
         NSApp.setActivationPolicy(.accessory)
         if let appearance = ProcessInfo.processInfo.environment["REDPEN_APPEARANCE"] {
             NSApp.appearance = NSAppearance(named: appearance == "dark" ? .darkAqua : .aqua)

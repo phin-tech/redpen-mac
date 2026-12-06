@@ -1,16 +1,21 @@
 #!/usr/bin/env bash
-# Runs the native app on a copy of Red Pen's data, never the data itself: notes added here stay in the copy.
-# `scripts/run --fresh` takes the copy again.
+# Runs the native app on a copy of Red Pen's data, never the data itself: notes, holds and conversations made here stay
+# in the copy, `.data/`, laid out as `~/.config/redpen` is. `scripts/run --fresh` takes the copy again.
+#
+# The agent's tools are Red Pen's own binary (`redpen mcp`), pointed at the copy. It's built from `../redpen`, the
+# same core this app is, so neither migrates the copy past what the other knows.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-copy="$PWD/.data/data.sqlite"
-live="$HOME/.config/redpen/data.sqlite"
-if [[ "${1:-}" == "--fresh" || ! -f "$copy" ]]; then
-    mkdir -p .data
-    rm -f "$copy" "$copy-wal" "$copy-shm"
-    # SQLite's own backup, which takes what's still in the write-ahead log too.
-    sqlite3 "file:$live?mode=ro" ".backup '$copy'"
+data="$PWD/.data"
+live="$HOME/.config/redpen"
+if [[ "${1:-}" == "--fresh" || ! -f "$data/data.sqlite" ]]; then
+    rm -rf "$data"
+    mkdir -p "$data"
+    # SQLite's own backup, which takes what's still in the write-ahead log too, and never writes to the original.
+    sqlite3 "file:$live/data.sqlite?mode=ro" ".backup '$data/data.sqlite'"
+    cp "$live/settings.toml" "$data/settings.toml" 2>/dev/null || true
 fi
-binary="$(scripts/build | tail -1)"
-REDPEN_DB="$copy" exec "$binary"
+(cd ../redpen && cargo build -p redpen --quiet) >&2
+binary="$(scripts/build)"
+REDPEN_DATA="$data" REDPEN_BINARY="$(cd ../redpen && pwd)/target/debug/redpen" exec "$binary"

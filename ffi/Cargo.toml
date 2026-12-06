@@ -20,6 +20,7 @@ path = "src/bin/bindgen.rs"
 redpen-core = { path = "../../redpen/crates/core" }
 redpen-forges = { path = "../../redpen/crates/forges" }
 anyhow = "1"
+typecase-agent = { git = "https://git.phin.tech/sam/typecase.git", tag = "v0.30.3" }
 thiserror = "2"
 jiff = "0.2"
 uniffi = { version = "0.33", features = ["cli"] }

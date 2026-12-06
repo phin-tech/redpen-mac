@@ -32,7 +32,8 @@ struct FileTree: View {
         .listStyle(.inset)
         .safeAreaInset(edge: .bottom) {
             if !files.isEmpty {
-                ViewedCount(viewed: viewed.count, of: files.count)
+                // Of the files shown: only what's new may leave out some marked Viewed.
+                ViewedCount(viewed: files.filter { viewed.contains($0.path) }.count, of: files.count)
             }
         }
     }
@@ -95,7 +96,9 @@ struct ChangesPane: View {
                 model.reviewing.currentFile = file
             },
             act: { action, note in Task { await model.perform(action, on: note) } },
-            toggleViewed: { path in Task { await model.toggleViewed(path) } })
+            toggleViewed: { path in Task { await model.toggleViewed(path) } },
+            look: model.rowsLook, toggleSince: { Task { await model.toggleSince() } })
+        .safeAreaInset(edge: .top, spacing: 0) { SinceBar(model: model) }
         .inspector(isPresented: $model.showsTour) {
             TourPanel(tour: changes.tour,
                       threads: changes.subject.pull == nil ? nil : TourThreads(model: model, changes: changes)) {

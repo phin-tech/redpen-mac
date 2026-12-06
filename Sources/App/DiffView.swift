@@ -17,6 +17,10 @@ struct DiffView: NSViewRepresentable {
     var selected: (_ note: Int64?, _ file: String?) -> Void = { _, _ in }
     var act: (_ action: NoteAction, _ note: DiffNote) -> Void = { _, _ in }
     var toggleViewed: (_ path: String) -> Void = { _ in }
+    /// Side by side, folds, the kinds hidden and the pinned stop (`DiffLook.swift`).
+    var look = RowsLook()
+    /// ⇧S in the diff: only what's new since the last look, or everything.
+    var toggleSince: () -> Void = {}
 
     func makeCoordinator() -> DiffController {
         let controller = DiffController()
@@ -34,7 +38,8 @@ struct DiffView: NSViewRepresentable {
         controller.selected = selected
         controller.act = act
         controller.toggleViewed = toggleViewed
-        controller.show(changes)
+        controller.toggleSince = toggleSince
+        controller.show(changes, look: look)
         if composeRequests != controller.composeRequests {
             controller.composeRequests = composeRequests
             controller.compose(at: controller.selectedLineRow)
@@ -59,16 +64,23 @@ enum DiffRow {
     /// A file's heading; a Viewed file is folded to it.
     case file(DiffFile, viewed: Bool)
     case line(path: String, DiffLine)
+    /// Side by side: a removed line beside the added one it became, or an unchanged line on both sides.
+    case pair(path: String, old: DiffLine?, new: DiffLine?)
+    /// Unchanged lines of a whole file folded away from the changes (`DiffRows.swift`).
+    case fold(path: String, [DiffLine])
     case note(DiffNote)
     case comment(ForgeComment)
+    /// The tour's stop last gone to, under its lines.
+    case stop(PinnedStop)
     case composer(path: String, DiffLine)
 
     var path: String? {
         switch self {
         case .file(let file, _): file.path
-        case .line(let path, _), .composer(let path, _): path
+        case .line(let path, _), .composer(let path, _), .pair(let path, _, _), .fold(let path, _): path
         case .note(let note): note.path
         case .comment(let comment): comment.path
+        case .stop(let stop): stop.path
         }
     }
 }
@@ -86,8 +98,13 @@ enum NoteAction {
     static let line: CGFloat = 18
     static let file: CGFloat = 34
     static let gutter: CGFloat = 96
+    /// Side by side, each half's gutter holds one number and the mark.
+    static let splitGutter: CGFloat = 60
+    static let fold: CGFloat = 24
     static let noteWidth: CGFloat = 620
     static let composer: CGFloat = 146
+    /// The least the box for a note needs across: its ink picker and its buttons.
+    static let composerWidth: CGFloat = 560
 }
 
 @MainActor final class DiffController: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMenuDelegate {
@@ -95,8 +112,18 @@ enum NoteAction {
     let table = DiffTable()
     private let column = NSTableColumn(identifier: .init("diff"))
     private(set) var rows: [DiffRow] = []
-    private var shown: (key: String, version: Int)?
+    private var shown: (key: String, version: Int, look: RowsLook)?
     private var contentWidth: CGFloat = 0
+    /// How the rows were made: side by side or not.
+    private(set) var look = RowsLook()
+    /// Side by side, each half's width.
+    private(set) var half: CGFloat = 0
+    /// The side text is being selected on, and a note written on, side by side.
+    var textSide = DiffSide.new
+    /// Lines unfolded by a click, which stay so as the rows are made again.
+    private var unfolded = Set<LineKey>()
+    /// The box a note is being written in, kept while it's open so what's typed survives the rows being made again.
+    private var composerView: NSView?
     var composeRequests = 0
     var moves = 0
     /// The text selected across lines (`DiffSelection.swift`), and the drag making it.
@@ -108,6 +135,7 @@ enum NoteAction {
     var selected: (Int64?, String?) -> Void = { _, _ in }
     var act: (NoteAction, DiffNote) -> Void = { _, _ in }
     var toggleViewed: (String) -> Void = { _ in }
+    var toggleSince: () -> Void = {}
 
     override init() {
         super.init()
@@ -122,6 +150,7 @@ enum NoteAction {
         table.dataSource = self
         table.delegate = self
         table.target = self
+        table.action = #selector(rowClicked)
         table.doubleAction = #selector(noteClicked)
         table.noteOnSelection = { [weak self] in
             guard let self else { return }
@@ -134,6 +163,7 @@ enum NoteAction {
         table.copyLines = { [weak self] in self?.copyText() }
         table.selectAllLines = { [weak self] in self?.selectAllText() }
         table.move = { [weak self] move in self?.go(move) }
+        table.since = { [weak self] in self?.toggleSince() }
         table.clearText = { [weak self] in
             guard let self, textSelection != nil else { return false }
             selectText(nil)
@@ -145,6 +175,8 @@ enum NoteAction {
         table.mouseDraggedText = { [weak self] event in self?.textMouseDragged(event) }
         table.mouseUpText = { [weak self] in self?.textMouseUp() }
         let menu = NSMenu()
+        // Items are enabled as they're made, for what was clicked.
+        menu.autoenablesItems = false
         menu.delegate = self
         table.menu = menu
         scrollView.documentView = table
@@ -158,70 +190,111 @@ enum NoteAction {
     }
 
     @objc private func resized() {
+        if look.split { fitColumn() }
         let cards = IndexSet(rows.indices.filter {
             switch rows[$0] {
-            case .note, .comment: true
+            case .note, .comment, .stop: true
             default: false
             }
         })
         if !cards.isEmpty { table.noteHeightOfRows(withIndexesChanged: cards) }
     }
 
-    func show(_ changes: Changes) {
-        let key = changes.subject.key
-        if let shown, shown == (key, changes.version) { return }
-        let started = ContinuousClock.now
-        let samePlace = shown?.key == key
-        let origin = scrollView.contentView.bounds.origin
-        let selectedNote = note(at: table.selectedRow)?.id
-        shown = (key, changes.version)
-        // The rows are made again, so a selection's row numbers would point at other lines.
-        textSelection = nil
-        rows = []
-        var longest = 0
-        var unplaced = Dictionary(grouping: changes.notes, by: \.path)
-        var comments = Dictionary(grouping: changes.comments, by: \.path)
-        for file in changes.files {
-            let viewed = changes.viewed.contains(file.path)
-            rows.append(.file(file, viewed: viewed))
-            // A Viewed file is folded to its heading, as read; its notes wait until it's unfolded.
-            if viewed { continue }
-            for line in file.lines {
-                rows.append(.line(path: file.path, line))
-                longest = max(longest, LineCell.columns(of: line.text))
-                let isHere = { (onOld: Bool, number: UInt32) in
-                    (onOld ? line.old : line.new) == number && (onOld ? line.new == nil || line.kind == .context : true)
-                }
-                let said = comments[file.path]?.filter { isHere($0.oldSide, $0.line) } ?? []
-                if !said.isEmpty {
-                    rows.append(contentsOf: said.map(DiffRow.comment))
-                    comments[file.path]?.removeAll { comment in said.contains(comment) }
-                }
-                let here = unplaced[file.path]?.filter { isHere($0.oldSide, $0.line) } ?? []
-                if !here.isEmpty {
-                    rows.append(contentsOf: here.map(DiffRow.note))
-                    unplaced[file.path]?.removeAll { note in here.contains { $0.id == note.id } }
+    /// The column as wide as the longest line, or the view; side by side, each half is.
+    private func fitColumn() {
+        let visible = scrollView.contentSize.width
+        if look.split {
+            half = max(contentWidth - Metrics.gutter + Metrics.splitGutter, visible / 2)
+            column.width = half * 2
+            for row in Range(table.rows(in: table.visibleRect)) ?? 0..<0 {
+                if let cell = table.view(atColumn: 0, row: row, makeIfNecessary: false) as? LineCell {
+                    cell.half = half
                 }
             }
+        } else {
+            column.width = max(contentWidth, visible)
         }
-        contentWidth = Metrics.gutter + CGFloat(longest + 4) * Metrics.character
-        column.width = max(contentWidth, scrollView.contentSize.width)
+    }
+
+    func show(_ changes: Changes, look: RowsLook) {
+        let key = changes.subject.key
+        if let shown, shown.key == key, shown.version == changes.version, shown.look == look { return }
+        let started = ContinuousClock.now
+        let samePlace = shown?.key == key
+        if !samePlace { unfolded = [] }
+        // Where the reader is, by line rather than by point, since folds and pairs move the lines up or down.
+        let origin = scrollView.contentView.bounds.origin
+        let top = samePlace ? topLine() : nil
+        let selectedNote = note(at: table.selectedRow)?.id
+        let selectedLine = samePlace ? lineKey(at: table.selectedRow) : nil
+        let composing = samePlace ? composingOn() : nil
+        if composing == nil { composerView = nil }
+        shown = (key, changes.version, look)
+        self.look = look
+        // The rows are made again, so a selection's row numbers would point at other lines.
+        textSelection = nil
+        let made = DiffRows.make(changes, look: look, unfolded: unfolded)
+        let madeIn = started.duration(to: .now)
+        rows = made.rows
+        if let composing, let at = rows.firstIndex(where: { $0.holds(composing.key) }) {
+            rows.insert(.composer(path: composing.key.path, composing.line), at: at + 1)
+        } else {
+            composerView = nil
+        }
+        contentWidth = Metrics.gutter + CGFloat(made.longest + 4) * Metrics.character
+        fitColumn()
         table.reloadData()
         if samePlace {
-            scrollView.contentView.scroll(to: origin)
+            if let top, let row = rows.firstIndex(where: { $0.holds(top.key) }) {
+                let y = table.rect(ofRow: row).minY - top.offset
+                scrollView.contentView.scroll(to: NSPoint(x: origin.x, y: max(0, y)))
+                scrollView.reflectScrolledClipView(scrollView.contentView)
+            } else {
+                scrollView.contentView.scroll(to: origin)
+            }
             // The note acted on stays selected, so the next action from the keys or the menu is on it too.
             if let selectedNote, let row = rows.firstIndex(where: {
                 if case .note(let note) = $0 { note.id == selectedNote } else { false }
             }) {
                 table.selectRowIndexes([row], byExtendingSelection: false)
+            } else if let selectedLine, let row = rows.firstIndex(where: { $0.holds(selectedLine) }) {
+                table.selectRowIndexes([row], byExtendingSelection: false)
             }
         } else {
             table.scrollRowToVisible(0)
         }
+        let laidOut = started.duration(to: .now)
         DispatchQueue.main.async {
             let took = started.duration(to: .now)
-            FileHandle.standardError.write(Data("table of \(self.rows.count) rows shown in \(took)\n".utf8))
+            FileHandle.standardError.write(Data(("table of \(self.rows.count) rows shown in \(took) "
+                + "(rows made in \(madeIn), laid out by \(laidOut))\n").utf8))
         }
+    }
+
+    /// The first line on screen, and how far its top is below the view's.
+    private func topLine() -> (key: LineKey, offset: CGFloat)? {
+        let visible = scrollView.contentView.bounds
+        let first = table.rows(in: visible).location
+        guard first >= 0 else { return nil }
+        for row in first..<min(rows.count, first + 60) {
+            if let key = lineKey(at: row) { return (key, table.rect(ofRow: row).minY - visible.minY) }
+        }
+        return nil
+    }
+
+    /// The line at `row`, by its numbers; side by side, the one on the side being read.
+    func lineKey(at row: Int) -> LineKey? {
+        guard let path = rows[safe: row]?.path, let line = rows[safe: row]?.line(on: textSide), line.kind != .hunk
+        else { return nil }
+        return LineKey(path, line)
+    }
+
+    /// The line a note is being written on, if one is.
+    private func composingOn() -> (key: LineKey, line: DiffLine)? {
+        for row in rows {
+            if case .composer(let path, let line) = row { return (LineKey(path, line), line) }
+        }
+        return nil
     }
 
     func jump(to path: String) {
@@ -234,10 +307,7 @@ enum NoteAction {
 
     /// Selects a line and puts it a third of the way down the view, so what leads up to it shows too.
     func jump(to place: LinePlace) {
-        guard let row = rows.firstIndex(where: {
-            guard case .line(let path, let line) = $0, path == place.path else { return false }
-            return (place.oldSide ? line.old : line.new) == place.line && (place.oldSide ? line.new == nil : true)
-        }) else { return jump(to: place.path) }
+        guard let row = row(of: place.path, place.line, oldSide: place.oldSide) else { return jump(to: place.path) }
         table.selectRowIndexes([row], byExtendingSelection: false)
         let visible = scrollView.contentView.bounds.height
         let top = max(0, table.rect(ofRow: row).minY - visible / 3)
@@ -251,7 +321,25 @@ enum NoteAction {
 
     /// The row of the line selected, for Add Note from the menu.
     var selectedLineRow: Int {
-        table.selectedRowIndexes.first { if case .line = rows[$0] { true } else { false } } ?? -1
+        table.selectedRowIndexes.first { rows[$0].line(on: textSide) != nil } ?? -1
+    }
+
+    /// The row holding line `number` of `path`, on the old side or the new, a removed line's old number being on the
+    /// old side alone. Side by side, it's the side text is selected and notes written on from then.
+    func row(of path: String, _ number: UInt32, oldSide: Bool) -> Int? {
+        let matches = { (line: DiffLine?) -> Bool in
+            guard let line, line.kind != .hunk else { return false }
+            return (oldSide ? line.old : line.new) == number && (oldSide ? line.new == nil : true)
+        }
+        let found = rows.firstIndex {
+            switch $0 {
+            case .line(let at, let line): at == path && matches(line)
+            case .pair(let at, let old, let new): at == path && (matches(old) || matches(new))
+            default: false
+            }
+        }
+        if found != nil, look.split { textSide = oldSide ? .old : .new }
+        return found
     }
 
     func note(at row: Int) -> DiffNote? {
@@ -261,13 +349,15 @@ enum NoteAction {
 
     /// Opens the box for a note under the line at `row`.
     func compose(at row: Int) {
-        guard rows.indices.contains(row), case .line(let path, let line) = rows[row], line.kind != .hunk else { return }
+        if case .fold = rows[safe: row] { return unfold(row) }
+        guard let path = rows[safe: row]?.path, let line = rows[safe: row]?.line(on: textSide), line.kind != .hunk
+        else { return }
+        // While only what's new shows, a removed line's number counts from the commit last looked at, not the base the
+        // notes are kept against, and such a note wouldn't be shown; so none is written there.
+        guard look.oldSideMarks || line.new != nil else { return NSSound.beep() }
         closeComposer()
-        guard let at = rows.firstIndex(where: {
-            if case .line(let other, let candidate) = $0 {
-                other == path && candidate.old == line.old && candidate.new == line.new && candidate.kind == line.kind
-            } else { false }
-        }) else { return }
+        let key = LineKey(path, line)
+        guard let at = rows.firstIndex(where: { $0.holds(key) }) else { return }
         rows.insert(.composer(path: path, line), at: at + 1)
         shiftSelection(from: at + 1, by: 1)
         table.insertRows(at: [at + 1], withAnimation: .slideDown)
@@ -277,12 +367,35 @@ enum NoteAction {
     private func closeComposer() {
         guard let at = rows.firstIndex(where: { if case .composer = $0 { true } else { false } }) else { return }
         rows.remove(at: at)
+        composerView = nil
         shiftSelection(from: at + 1, by: -1)
         table.removeRows(at: [at], withAnimation: .slideUp)
         table.window?.makeFirstResponder(table)
     }
 
     @objc private func noteClicked() { compose(at: table.clickedRow) }
+
+    /// A click on a fold shows the lines in it.
+    @objc private func rowClicked() {
+        if case .fold = rows[safe: table.clickedRow] { unfold(table.clickedRow) }
+    }
+
+    /// Shows the unchanged lines folded at `row`, keeping them shown as the rows are made again.
+    func unfold(_ row: Int) {
+        guard case .fold(let path, let lines) = rows[safe: row] else { return }
+        lines.forEach { unfolded.insert(LineKey(path, $0)) }
+        let shown: [DiffRow] = lines.map { look.split ? .pair(path: path, old: $0, new: $0) : .line(path: path, $0) }
+        rows.replaceSubrange(row...row, with: shown)
+        shiftSelection(from: row + 1, by: shown.count - 1)
+        table.beginUpdates()
+        table.removeRows(at: [row])
+        table.insertRows(at: IndexSet(integersIn: row..<row + shown.count))
+        table.endUpdates()
+        table.selectRowIndexes([row], byExtendingSelection: false)
+    }
+
+    /// How many folds there are, for a driven run's checks.
+    var folds: Int { rows.reduce(0) { if case .fold = $1 { $0 + 1 } else { $0 } } }
 
     // The row's menu is made as it opens, for what was clicked: a line, a note or a file's heading.
     func menuNeedsUpdate(_ menu: NSMenu) {
@@ -296,12 +409,22 @@ enum NoteAction {
             return item
         }
         switch rows[row] {
+        case .fold:
+            _ = add("Show Unchanged Lines", #selector(rowClicked), false)
         case .line(_, let line) where line.kind != .hunk:
             if selectedText != nil, let selection = textSelection,
                (selection.start.row...selection.end.row).contains(row) {
                 _ = add("Copy", #selector(copyTextClicked), false)
             }
-            _ = add("Add Note", #selector(noteClicked), false)
+            _ = add("Add Note", #selector(noteClicked), false).isEnabled = look.oldSideMarks || line.new != nil
+            _ = add("Copy Lines", #selector(copyClicked), false)
+        case .pair:
+            if selectedText != nil, let selection = textSelection,
+               (selection.start.row...selection.end.row).contains(row) {
+                _ = add("Copy", #selector(copyTextClicked), false)
+            }
+            _ = add("Add Note", #selector(noteClicked), false).isEnabled =
+                look.oldSideMarks || rows[row].line(on: textSide)?.new != nil
             _ = add("Copy Lines", #selector(copyClicked), false)
         case .note(let note):
             _ = add(note.resolved ? "Reopen" : "Resolve", #selector(resolveClicked), false)
@@ -366,7 +489,7 @@ enum NoteAction {
     /// Copies the selected rows' lines whole, for a selection of rows rather than of text.
     func copySelection() {
         let text = table.selectedRowIndexes.compactMap { index -> String? in
-            if case .line(_, let line) = rows[index] { line.text } else { nil }
+            rows[index].line(on: textSide).flatMap { $0.kind == .hunk ? nil : $0.text }
         }
         guard !text.isEmpty else { return }
         DiffPasteboard.put(text.joined(separator: "\n"))
@@ -380,17 +503,23 @@ enum NoteAction {
     }
 
     private func isChange(_ row: Int) -> Bool {
-        guard case .line(_, let line) = rows[safe: row] else { return false }
-        return line.kind == .added || line.kind == .removed
+        rows[safe: row]?.isChange ?? false
     }
 
     /// Whether `row` begins a change: a run of removed and added lines, with notes under them part of it.
     private func startsChange(_ row: Int) -> Bool {
         guard isChange(row) else { return false }
         var before = row - 1
-        while before >= 0, case .note = rows[before] { before -= 1 }
-        while before >= 0, case .comment = rows[before] { before -= 1 }
+        while before >= 0, isMark(before) { before -= 1 }
         return !isChange(before)
+    }
+
+    /// A note, a comment or the pinned stop: what's under a line rather than a line.
+    private func isMark(_ row: Int) -> Bool {
+        switch rows[safe: row] {
+        case .note?, .comment?, .stop?: true
+        default: false
+        }
     }
 
     private func isFileRow(_ row: Int) -> Bool {
@@ -434,6 +563,9 @@ enum NoteAction {
         let place: String = switch rows[safe: row] {
         case .line(let path, let line)?:
             "\(path):\(line.new.map { "\($0)" } ?? "-\(line.old ?? 0)")"
+        case .pair(let path, _, _)? where rows[row].line(on: textSide) != nil:
+            "\(path):\(Self.said(rows[row].line(on: textSide)!))"
+        case .fold(let path, let lines)?: "\(path) fold of \(lines.count)"
         case .file(let file, _)?: "\(file.path)"
         case .note(let note)?: "note \(note.id)"
         default: "none"
@@ -441,26 +573,38 @@ enum NoteAction {
         return place
     }
 
+    private static func said(_ line: DiffLine) -> String {
+        line.new.map { "\($0)" } ?? "-\(line.old ?? 0)"
+    }
+
     func numberOfRows(in tableView: NSTableView) -> Int { rows.count }
 
     /// A note's card is as wide as there's room for beside the gutter, up to a comfortable line length.
     private var noteWidth: CGFloat {
-        NoteCell.width(in: scrollView.contentSize.width)
+        look.split ? NoteCell.width(in: half - Metrics.splitGutter + Metrics.gutter)
+            : NoteCell.width(in: scrollView.contentSize.width)
+    }
+
+    /// Where a card under a line starts: past the gutter, side by side under the side it's on.
+    private func cardLeft(oldSide: Bool) -> CGFloat {
+        look.split ? (oldSide ? 0 : half) + Metrics.splitGutter : Metrics.gutter
     }
 
     func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat {
         switch rows[row] {
         case .file: Metrics.file
-        case .line: Metrics.line
+        case .line, .pair: Metrics.line
+        case .fold: Metrics.fold
         case .note(let note): NoteCell.height(of: note, width: noteWidth)
         case .comment(let comment): NoteCell.height(of: comment, width: noteWidth)
+        case .stop(let stop): NoteCell.height(of: stop, width: noteWidth)
         case .composer: Metrics.composer
         }
     }
 
     func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool {
         switch rows[row] {
-        case .line, .note, .file: true
+        case .line, .pair, .fold, .note, .file: true
         default: false
         }
     }
@@ -474,21 +618,40 @@ enum NoteAction {
             return cell
         case .line(_, let line):
             let cell = reuse(LineCell.self, "line")
+            cell.pair = nil
             cell.line = line
             cell.selection = selected(in: row)
             return cell
+        case .pair(_, let old, let new):
+            let cell = reuse(LineCell.self, "line")
+            cell.line = nil
+            cell.half = half
+            cell.selectionSide = textSide
+            cell.pair = (old, new)
+            cell.selection = selected(in: row)
+            return cell
+        case .fold(_, let lines):
+            let cell = reuse(FoldCell.self, "fold")
+            cell.count = lines.count
+            return cell
         case .note(let note):
-            return Visible(NoteCell(note: note)) { [weak self] in self?.scrollView.contentSize.width ?? 0 }
+            return card(NoteCell(note: note), oldSide: note.oldSide)
         case .comment(let comment):
-            return Visible(NoteCell(comment: comment)) { [weak self] in self?.scrollView.contentSize.width ?? 0 }
+            return card(NoteCell(comment: comment), oldSide: comment.oldSide)
+        case .stop(let stop):
+            return card(NoteCell(stop: stop), oldSide: stop.oldSide)
         case .composer(let path, let line):
+            if let composerView { return composerView }
             let composer = NSHostingView(rootView: Composer(
                 save: { [weak self] ink, body in
                     self?.closeComposer()
                     self?.addNote(path, line, ink, body)
                 },
-                cancel: { [weak self] in self?.closeComposer() }))
-            return Visible(composer) { [weak self] in self?.scrollView.contentSize.width ?? 0 }
+                cancel: { [weak self] in self?.closeComposer() },
+                leading: composerLeft(oldSide: line.new == nil)))
+            let view = Visible(composer) { [weak self] in self?.scrollView.contentSize.width ?? 0 }
+            composerView = view
+            return view
         }
     }
 
@@ -499,6 +662,25 @@ enum NoteAction {
         let view = DiffRowView()
         view.identifier = identifier
         return view
+    }
+
+    /// Where the box for a note starts: under its card's place, but side by side no further right than leaves the box
+    /// its ink picker and buttons in the view.
+    private func composerLeft(oldSide: Bool) -> CGFloat {
+        guard look.split, !oldSide else { return cardLeft(oldSide: oldSide) }
+        let room = scrollView.contentSize.width - Metrics.composerWidth
+        return max(Metrics.splitGutter, min(cardLeft(oldSide: false), room))
+    }
+
+    /// A card under a line, as wide as there's room for, under its side when side by side.
+    private func card(_ cell: NoteCell, oldSide: Bool) -> NSView {
+        cell.left = cardLeft(oldSide: oldSide)
+        cell.cardWidth = noteWidth
+        // Side by side, the right half's cards are past the view's width when the lines are short.
+        return Visible(cell) { [weak self] in
+            guard let self else { return 0 }
+            return look.split ? column.width : scrollView.contentSize.width
+        }
     }
 
     private func reuse<Cell: NSView>(_ type: Cell.Type, _ name: String) -> Cell {
@@ -544,6 +726,8 @@ final class DiffTable: NSTableView {
     var copyLines: () -> Void = {}
     var selectAllLines: () -> Void = {}
     var move: (DiffMove) -> Void = { _ in }
+    /// ⇧S, as in the GPUI app: only what's new since the last look, or everything.
+    var since: () -> Void = {}
     /// Takes the text selection away, saying whether there was one.
     var clearText: () -> Bool = { false }
     var mouseDownText: (_ point: NSPoint, _ clicks: Int, _ extending: Bool) -> Bool = { _, _, _ in false }
@@ -561,6 +745,8 @@ final class DiffTable: NSTableView {
             deleteSelection()
         } else if plain, let wanted = Self.moves[event.characters ?? ""] {
             move(wanted)
+        } else if plain && event.characters == "S" {
+            since()
         } else if plain && event.keyCode == 53 && clearText() {
             // Escape takes a text selection away first, before anything around the diff has it.
         } else {
@@ -596,8 +782,16 @@ final class DiffTable: NSTableView {
     /// Over the code, the pointer is a text cursor, as it is over any text that can be selected.
     override func resetCursorRects() {
         super.resetCursorRects()
-        addCursorRect(NSRect(x: Metrics.gutter, y: visibleRect.minY, width: max(0, bounds.width - Metrics.gutter),
-                             height: visibleRect.height), cursor: .iBeam)
+        if let half = (delegate as? DiffController).flatMap({ $0.look.split ? $0.half : nil }) {
+            for left in [0, half] {
+                addCursorRect(NSRect(x: left + Metrics.splitGutter, y: visibleRect.minY,
+                                     width: max(0, half - Metrics.splitGutter), height: visibleRect.height),
+                              cursor: .iBeam)
+            }
+        } else {
+            addCursorRect(NSRect(x: Metrics.gutter, y: visibleRect.minY, width: max(0, bounds.width - Metrics.gutter),
+                                 height: visibleRect.height), cursor: .iBeam)
+        }
     }
 
     @objc func copy(_ sender: Any?) { copyLines() }
@@ -621,6 +815,16 @@ final class DiffRowView: NSTableRowView {
 
 final class LineCell: NSView {
     var line: DiffLine? { didSet { needsDisplay = true; setAccessibilityLabel(line?.text) } }
+    /// Side by side: the old line on the left and the new on the right, either missing where nothing's beside it.
+    var pair: (old: DiffLine?, new: DiffLine?)? {
+        didSet {
+            needsDisplay = true
+            setAccessibilityLabel(pair.map { [$0.old?.text, $0.new?.text].compactMap(\.self).joined(separator: " → ") })
+        }
+    }
+    var half: CGFloat = 0 { didSet { if oldValue != half { needsDisplay = true } } }
+    /// Side by side, the side the selection is on.
+    var selectionSide = DiffSide.new
     /// The part of the line selected as text, and whether the selection runs on to the next line.
     var selection: (Range<Int>, throughEnd: Bool)? {
         didSet {
@@ -631,6 +835,8 @@ final class LineCell: NSView {
 
     /// Where the code starts: past the line numbers and the mark.
     static let textX = Metrics.gutter + 4
+    /// Side by side, where each half's code starts within it.
+    static let splitTextX = Metrics.splitGutter + 4
     private static let tabColumns = 4
 
     /// Tabs are kept in the text, so copying gives the code as written, and drawn every four columns.
@@ -667,7 +873,7 @@ final class LineCell: NSView {
 
     /// The offset in `line`'s text nearest `x`, in the table's points.
     /// The caret nearest the point, as text puts it: in the left half of a character, before it.
-    static func offset(in line: DiffLine, at x: CGFloat) -> Int {
+    static func offset(in line: DiffLine, at x: CGFloat, textX: CGFloat = textX) -> Int {
         let typeset = CTLineCreateWithAttributedString(attributed(line))
         let wanted = x - textX
         var best = (offset: 0, distance: CGFloat.greatestFiniteMagnitude)
@@ -688,7 +894,37 @@ final class LineCell: NSView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
+        let focused = window?.firstResponder === superview?.superview
+        if let pair {
+            let left = NSRect(x: 0, y: 0, width: half, height: bounds.height)
+            let right = NSRect(x: half, y: 0, width: max(0, bounds.width - half), height: bounds.height)
+            Self.draw(pair.old, in: left, numbers: [(pair.old?.old, Metrics.splitGutter - 14)],
+                      textX: Self.splitTextX, side: .old,
+                      selection: selectionSide == .old ? selection : nil, focused: focused)
+            Self.draw(pair.new, in: right, numbers: [(pair.new?.new, Metrics.splitGutter - 14)],
+                      textX: Self.splitTextX, side: .new,
+                      selection: selectionSide == .new ? selection : nil, focused: focused)
+            NSColor.separatorColor.setFill()
+            NSRect(x: half - 0.5, y: 0, width: 1, height: bounds.height).fill()
+            return
+        }
         guard let line else { return }
+        Self.draw(line, in: bounds, numbers: [(line.old, 40), (line.new, 82)], textX: Self.textX, side: nil,
+                  selection: selection, focused: focused)
+    }
+
+    /// Draws `line` in `rect`: its colour by kind, its numbers right-aligned at the points given, its mark, its text
+    /// from `textX`, and what's selected of it. Side by side, a half with no line is shaded, as nothing's there.
+    private static func draw(
+        _ line: DiffLine?, in rect: NSRect, numbers: [(UInt32?, CGFloat)], textX: CGFloat, side: DiffSide?,
+        selection: (Range<Int>, throughEnd: Bool)?, focused: Bool
+    ) {
+        guard let line else {
+            NSColor.quaternaryLabelColor.withAlphaComponent(0.06).setFill()
+            rect.fill(using: .sourceOver)
+            return
+        }
+        // Side by side, an unchanged line is plain on both sides, and a change is coloured on its own side.
         let background: NSColor? = switch line.kind {
         case .added: .systemGreen.withAlphaComponent(0.14)
         case .removed: .systemRed.withAlphaComponent(0.13)
@@ -697,32 +933,37 @@ final class LineCell: NSView {
         }
         if let background {
             background.setFill()
-            bounds.fill(using: .sourceOver)
+            rect.fill(using: .sourceOver)
         }
-        let numbers: [NSAttributedString.Key: Any] = [.font: Metrics.font, .foregroundColor: NSColor.tertiaryLabelColor]
-        for (number, right) in [(line.old, CGFloat(40)), (line.new, 82)] {
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: Metrics.font, .foregroundColor: NSColor.tertiaryLabelColor,
+        ]
+        for (number, right) in numbers {
             guard let number else { continue }
             let text = "\(number)" as NSString
-            text.draw(at: NSPoint(x: right - text.size(withAttributes: numbers).width, y: 1), withAttributes: numbers)
+            text.draw(at: NSPoint(x: rect.minX + right - text.size(withAttributes: attributes).width, y: 1),
+                      withAttributes: attributes)
         }
-        let text = Self.attributed(line)
+        let text = attributed(line)
         if let (range, throughEnd) = selection {
             let typeset = CTLineCreateWithAttributedString(text)
             let from = CTLineGetOffsetForStringIndex(typeset, range.lowerBound, nil)
-            let to = throughEnd ? bounds.width - Self.textX
+            let to = throughEnd ? rect.width - textX
                 : CTLineGetOffsetForStringIndex(typeset, range.upperBound, nil)
-            let focused = window?.firstResponder === superview?.superview
             (focused ? NSColor.selectedTextBackgroundColor : .unemphasizedSelectedTextBackgroundColor).setFill()
-            NSRect(x: Self.textX + from, y: 0, width: max(to - from, 0),
-                   height: bounds.height).fill()
+            NSRect(x: rect.minX + textX + from, y: 0, width: max(to - from, 0), height: rect.height).fill()
         }
         let mark = switch line.kind {
         case .added: "+"
         case .removed: "−"
         default: ""
         }
-        (mark as NSString).draw(at: NSPoint(x: Metrics.gutter - 8, y: 1), withAttributes: numbers)
-        text.draw(at: NSPoint(x: Self.textX, y: 1))
+        (mark as NSString).draw(at: NSPoint(x: rect.minX + textX - 12, y: 1), withAttributes: attributes)
+        NSGraphicsContext.saveGraphicsState()
+        // Side by side, a long line is cut at its half rather than running into the other.
+        if side != nil { NSBezierPath(rect: rect).addClip() }
+        text.draw(at: NSPoint(x: rect.minX + textX, y: 1))
+        NSGraphicsContext.restoreGraphicsState()
     }
 }
 
@@ -837,12 +1078,27 @@ final class NoteCell: NSView {
         height(of: look(of: comment), width: width)
     }
 
+    static func look(of stop: PinnedStop) -> Look {
+        Look(heading: "TOUR · STOP \(stop.number)", tags: [stop.title], body: stop.body, color: .systemIndigo,
+             faded: false)
+    }
+
+    static func height(of stop: PinnedStop, width: CGFloat) -> CGFloat { height(of: look(of: stop), width: width) }
+
     private let look: Look
+    /// Where the card starts, and its width; with none, past the gutter, as wide as there's room for.
+    var left = Metrics.gutter
+    var cardWidth: CGFloat?
     override var isFlipped: Bool { true }
 
     convenience init(note: DiffNote) {
         self.init(look: Self.look(of: note))
         setAccessibilityLabel("\(note.kind.title) by \(note.by)\(note.resolved ? ", resolved" : ""): \(note.body)")
+    }
+
+    convenience init(stop: PinnedStop) {
+        self.init(look: Self.look(of: stop))
+        setAccessibilityLabel("Tour stop \(stop.number), \(stop.title): \(stop.body)")
     }
 
     convenience init(comment: ForgeComment) {
@@ -860,7 +1116,7 @@ final class NoteCell: NSView {
     required init?(coder: NSCoder) { fatalError("not made from a nib") }
 
     override func draw(_ dirtyRect: NSRect) {
-        let card = NSRect(x: Metrics.gutter, y: 5, width: Self.width(in: bounds.width), height: bounds.height - 10)
+        let card = NSRect(x: left, y: 5, width: cardWidth ?? Self.width(in: bounds.width), height: bounds.height - 10)
         let shape = NSBezierPath(roundedRect: card, xRadius: 8, yRadius: 8)
         NSColor.controlBackgroundColor.setFill()
         shape.fill()
@@ -882,6 +1138,8 @@ final class NoteCell: NSView {
 struct Composer: View {
     let save: (NoteInk, String) -> Void
     let cancel: () -> Void
+    /// Where it starts: past the gutter, or side by side under the side the line is on.
+    var leading = Metrics.gutter
     @State private var text = ""
     @State private var ink = NoteInk.note
     @FocusState private var focused: Bool
@@ -925,7 +1183,7 @@ struct Composer: View {
         }
         .padding(.vertical, 6)
         .frame(maxWidth: Metrics.noteWidth)
-        .padding(.leading, Metrics.gutter)
+        .padding(.leading, leading)
         .padding(.trailing, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .onAppear { focused = true }

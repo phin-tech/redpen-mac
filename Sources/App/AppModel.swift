@@ -63,6 +63,8 @@ struct Changes {
     /// Files marked Viewed whose changes are as they were then.
     var viewed: Set<String>
     var tour: TourView?
+    /// Whole files, and what's new since the last look (`DiffLook.swift`).
+    var look = ChangesLook()
     /// Counts loads, so the diff knows when its rows are new.
     var version: Int
 }
@@ -232,6 +234,7 @@ final class AppModel {
 
     /// Scrolls the diff to a tour's stop.
     func go(to stop: TourStop) {
+        pin(stop)
         if let line = stop.line {
             jumpToLine = LinePlace(path: stop.path, line: line, oldSide: stop.oldSide)
         } else {

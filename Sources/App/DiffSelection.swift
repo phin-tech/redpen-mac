@@ -52,8 +52,25 @@ struct TextSelection {
 extension DiffController {
     /// The line at `row` that text can be selected in: not a hunk's heading, a note or a file's.
     func selectableLine(_ row: Int) -> DiffLine? {
-        guard case .line(_, let line) = rows[safe: row], line.kind != .hunk else { return nil }
-        return line
+        switch rows[safe: row] {
+        case .line(_, let line)? where line.kind != .hunk: return line
+        // Side by side, only the side being selected on: the other may be missing, or another line.
+        case .pair(_, let old, let new)?: return textSide == .old ? old : new
+        default: return nil
+        }
+    }
+
+    /// The offset in `line`'s text nearest `x`, in the table's points: past the gutter, or side by side past the
+    /// gutter of the side being selected on.
+    func offset(in line: DiffLine, atTableX x: CGFloat) -> Int {
+        guard look.split else { return LineCell.offset(in: line, at: x) }
+        return LineCell.offset(in: line, at: x - (textSide == .new ? half : 0), textX: LineCell.splitTextX)
+    }
+
+    /// Where the code of `row` starts in the table, for a driven press to land on it.
+    func textX(at row: Int) -> CGFloat {
+        guard look.split else { return LineCell.textX }
+        return (textSide == .new ? half : 0) + LineCell.splitTextX
     }
 
     /// The rows of the file holding `row`: from its heading to the next file's.
@@ -81,7 +98,7 @@ extension DiffController {
             if row >= file.upperBound { return lastPoint(in: file) }
         }
         if let line = selectableLine(row) {
-            return TextPoint(row: row, offset: LineCell.offset(in: line, at: point.x))
+            return TextPoint(row: row, offset: offset(in: line, atTableX: point.x))
         }
         let down = anchor.map { row > $0.row } ?? true
         if down {
@@ -112,7 +129,9 @@ extension DiffController {
         }
         let visible = table.rows(in: table.visibleRect)
         for row in touched where visible.contains(row) {
-            (table.view(atColumn: 0, row: row, makeIfNecessary: false) as? LineCell)?.selection = selected(in: row)
+            guard let cell = table.view(atColumn: 0, row: row, makeIfNecessary: false) as? LineCell else { continue }
+            cell.selectionSide = textSide
+            cell.selection = selected(in: row)
         }
     }
 
@@ -169,12 +188,21 @@ extension DiffController {
     /// table's.
     func textMouseDown(at point: NSPoint, clicks: Int, extending: Bool) -> Bool {
         let row = table.row(at: point)
-        guard point.x >= Metrics.gutter, let line = selectableLine(row) else {
+        // Side by side, a press picks the side, unless it extends a selection already on one.
+        if look.split, !(extending && textSelection != nil) {
+            let side: DiffSide = point.x < half ? .old : .new
+            if side != textSide {
+                selectText(nil)
+                textSide = side
+            }
+        }
+        let gutter = look.split ? (textSide == .new ? half : 0) + Metrics.splitGutter : Metrics.gutter
+        guard point.x >= gutter, let line = selectableLine(row) else {
             selectText(nil)
             return false
         }
         table.window?.makeFirstResponder(table)
-        let offset = LineCell.offset(in: line, at: point.x)
+        let offset = offset(in: line, atTableX: point.x)
         let here = TextPoint(row: row, offset: offset)
         switch clicks {
         case 2:

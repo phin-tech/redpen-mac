@@ -28,11 +28,12 @@ mod prompts;
 mod queue;
 mod review;
 mod settings;
-mod stacks;
 mod specialists;
+mod stacks;
 mod tour;
 mod tour_thread;
 mod validate;
+mod whole;
 
 pub use accounts::{AccountRow, ForgeKind};
 pub use actions::{ForgeAction, MergeWay};
@@ -61,6 +62,7 @@ pub use specialists::{SpecialistsListener, SpecialistsRun};
 pub use tour::{NodeChange, TourDiagram, TourEdge, TourNode, TourStop, TourView};
 pub use tour_thread::TourSaid;
 pub use validate::{CommentSaid, ValidateWhat, Validated, stop_validators};
+pub use whole::widen_local;
 
 uniffi::setup_scaffolding!();
 

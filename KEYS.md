@@ -37,7 +37,7 @@ is a command's `key` there; add a key by adding it to its command.
 | ⌃⌘B | Side by Side (View menu) | `commands` holds it to its item; `look-split` through the model |
 | ⌃⌘A | Show Whole Files, once a clone gave them (View menu) | `commands` holds it to its item; `look-whole` |
 | ⌃⌘N, or ⇧S in the diff | Show Only What's New since you last looked, or everything (View menu) | ⇧S yes, as a key sent to the diff; ⌃⌘N `commands` |
-| Click, Return or n on a fold | Show the unchanged lines folded there | `look-unfold`; Return through the table's `keyDown` |
+| Click, Return or n on a fold | Show the unchanged lines folded there | Return yes (`look-select-fold`, `key return`); the click's action through `look-unfold` |
 | ⌘C / ⌘A in the diff | Copy the selected text (or lines), select the file's text | sent to the diff; the menu's key needs the foreground |
 | Escape in the diff | Clear the selected text | yes |
 | Drag, double, triple click | Select text across lines, a word, a line | yes, as events sent to the diff's view |

@@ -103,6 +103,8 @@ enum NoteAction {
     static let fold: CGFloat = 24
     static let noteWidth: CGFloat = 620
     static let composer: CGFloat = 146
+    /// The least the box for a note needs across: its ink picker and its buttons.
+    static let composerWidth: CGFloat = 560
 }
 
 @MainActor final class DiffController: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMenuDelegate {
@@ -646,7 +648,7 @@ enum NoteAction {
                     self?.addNote(path, line, ink, body)
                 },
                 cancel: { [weak self] in self?.closeComposer() },
-                leading: cardLeft(oldSide: line.new == nil)))
+                leading: composerLeft(oldSide: line.new == nil)))
             let view = Visible(composer) { [weak self] in self?.scrollView.contentSize.width ?? 0 }
             composerView = view
             return view
@@ -660,6 +662,14 @@ enum NoteAction {
         let view = DiffRowView()
         view.identifier = identifier
         return view
+    }
+
+    /// Where the box for a note starts: under its card's place, but side by side no further right than leaves the box
+    /// its ink picker and buttons in the view.
+    private func composerLeft(oldSide: Bool) -> CGFloat {
+        guard look.split, !oldSide else { return cardLeft(oldSide: oldSide) }
+        let room = scrollView.contentSize.width - Metrics.composerWidth
+        return max(Metrics.splitGutter, min(cardLeft(oldSide: false), room))
     }
 
     /// A card under a line, as wide as there's room for, under its side when side by side.

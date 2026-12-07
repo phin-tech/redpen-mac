@@ -54,8 +54,11 @@ targets:
             mkdir -p "$(dirname "$DST")"
             cp "$SRC" "$DST"
             chmod 755 "$DST"
-            if [ -n "${EXPANDED_CODE_SIGN_IDENTITY:-}" ] && [ "${EXPANDED_CODE_SIGN_IDENTITY}" != "-" ]; then
-              /usr/bin/codesign --force --sign "${EXPANDED_CODE_SIGN_IDENTITY}" -o runtime --timestamp=none "$DST"
+            SIGN_ID="${EXPANDED_CODE_SIGN_IDENTITY:--}"
+            if [ "$SIGN_ID" != "-" ]; then
+              /usr/bin/codesign --force --sign "$SIGN_ID" -o runtime --timestamp "$DST"
+            elif [ "${ENABLE_HARDENED_RUNTIME:-NO}" = "YES" ]; then
+              /usr/bin/codesign --force --sign - -o runtime --timestamp=none "$DST"
             fi
           fi
     # The Info Xcode makes, with this app's link scheme (`redpen-native:`), icon, and Sparkle feed.

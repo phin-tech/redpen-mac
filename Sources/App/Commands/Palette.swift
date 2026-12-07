@@ -29,6 +29,9 @@ final class PaletteModel {
         self.query = query
         selection = 0
         shown = true
+        // The field takes the keys only once it has appeared, and not always then. Until it does, the diff, which
+        // reads its own keys, would still have them and run its commands.
+        CommandActions.window?.makeFirstResponder(nil)
     }
 
     func close() {
@@ -246,7 +249,13 @@ struct PaletteView: View {
             .shadow(color: .black.opacity(0.25), radius: 24, y: 10)
             .padding(.top, 64)
         }
-        .onAppear { focused = true }
+        .task {
+            // Asked again until it holds: focus asked for as the overlay appears is sometimes dropped.
+            for _ in 0..<10 where !focused {
+                focused = true
+                try? await Task.sleep(for: .milliseconds(50))
+            }
+        }
     }
 }
 

@@ -210,9 +210,20 @@ final class AppModel {
         return keys.indices.contains(at + 1) ? keys[at + 1] : at > 0 ? keys[at - 1] : nil
     }
 
+    /// What was said on `pull`: as kept, or else fetched from its Forge and kept, when a run may ask it. Its review
+    /// comments come with it, so open changes of `pull` are shown again with them.
     func conversation(_ pull: PullRow) async -> [Said]? {
         guard let engine else { return nil }
-        return try? await engine.conversation(pull)
+        if let kept = try? await engine.conversation(pull) { return kept }
+        guard !Driver.refusesForge else { return nil }
+        do {
+            let fetched = try await engine.fetchConversation(pull.key)
+            if changes?.subject.pull == pull.key { await reloadMarks() }
+            return fetched
+        } catch {
+            AppLog.shared.warning("the conversation on \(pull.key) wasn't fetched: \(said(error))")
+            return nil
+        }
     }
 
     func chooseFolder() {
@@ -305,6 +316,10 @@ struct Engine: Sendable {
 
     @concurrent func conversation(_ pull: PullRow) async throws -> [Said]? {
         try core.loadConversation(key: pull.key, activity: pull.activity)
+    }
+
+    @concurrent func fetchConversation(_ key: String) async throws -> [Said] {
+        try core.fetchConversation(key: key)
     }
 
     @concurrent func tour(_ subject: Subject) async throws -> TourView? {

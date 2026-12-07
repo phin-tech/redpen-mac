@@ -166,6 +166,8 @@ extension AppModel {
             // A driven run may give the head too, to match a clone of its own (`DriverLook.swift`).
             let head = if let given = DrivenLook.head { given } else { try await engine.pullHead(pull.key) }
             let files = await engine.parse(patch)
+            // The Forge's review comments are in the pull request's conversation, fetched if it was never kept.
+            _ = await conversation(pull)
             await show(Subject(pull: pull, head: head, patch: patch), files: files) { model in
                 model.selectedPull == pull.key && model.reviewing.showing == .changes
             }

@@ -158,7 +158,8 @@ struct QueueList: View {
             return [NSItemProvider(object: pull.url as NSString)]
         }
         .navigationTitle(model.listTitle)
-        .navigationSubtitle(model.fetch.line ?? model.triage.said ?? Self.counted(model.visibleSections.reduce(0) { $0 + $1.pulls.count }))
+        // What the lists are doing goes in a bar under them: the toolbar over a column this narrow has no room for it.
+        .safeAreaInset(edge: .bottom, spacing: 0) { QueueStatus(model: model) }
         .overlay {
             if let error = model.error {
                 ContentUnavailableView("Couldn’t Read the Lists", systemImage: "exclamationmark.triangle",
@@ -170,8 +171,49 @@ struct QueueList: View {
     }
 }
 
+/// The bar under the lists: the step a refresh is on, or what triage last said, or how many are listed; when they
+/// were last fetched, and a warning when an Account didn't answer.
+struct QueueStatus: View {
+    let model: AppModel
+
+    var body: some View {
+        let fetch = model.fetch
+        let line = fetch.line ?? model.triage.said
+            ?? QueueList.counted(model.visibleSections.reduce(0) { $0 + $1.pulls.count })
+        HStack(spacing: 6) {
+            if fetch.refreshing { ProgressView().controlSize(.mini) }
+            Text(line)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .help(line)
+            Spacer(minLength: 8)
+            if !fetch.problems.isEmpty {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.yellow)
+                    .help(fetch.problems.joined(separator: "\n"))
+                    .accessibilityLabel("Not every Account answered")
+            }
+            if !fetch.refreshing, let last = fetch.last {
+                // Room permitting: the count matters more than the time.
+                ViewThatFits {
+                    Text("Updated \(last.formatted(date: .omitted, time: .shortened))")
+                    EmptyView()
+                }
+            }
+        }
+        .font(.callout)
+        .foregroundStyle(.secondary)
+        .monospacedDigit()
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .frame(maxWidth: .infinity)
+        .background(.bar)
+        .overlay(alignment: .top) { Divider() }
+    }
+}
+
 extension QueueList {
-    /// The subtitle's count, one or many.
+    /// The status bar's count, one or many.
     static func counted(_ rows: Int) -> String { rows == 1 ? "1 pull request" : "\(rows) pull requests" }
 
     fileprivate func dismissSelected() {

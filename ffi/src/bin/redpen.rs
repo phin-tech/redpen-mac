@@ -78,7 +78,7 @@ fn run(words: &[String]) -> i32 {
     match first {
         None | Some("help") | Some("--help") | Some("-h") => {
             println!(
-                "{}\n\nRed Pen Native extras:\n  open [folder]            focuses Local Changes in Red Pen Native\n  plan <file|-> [--title T] [--id ID] [--wait] [--timeout S] [--json]\n                           opens a Markdown plan in Red Pen Native (and waits for review with --wait)\n  doctor                   checks CLI link, PATH, skills, database, and MCP handshake",
+                "{}\n\nRed Pen Native extras:\n  open [folder]            focuses Local Changes in Red Pen Native\n  plan <file|-> [--title T] [--id ID] [--wait] [--timeout S] [--json]\n                           opens a Markdown plan in Red Pen Native (and waits for review with --wait)\n  hook exit-plan           Claude Code ExitPlanMode hook entry point (reads hook JSON on stdin)\n  hook install             installs the ExitPlanMode hook into ~/.claude/settings.json\n  doctor                   checks CLI link, PATH, skills, database, and MCP handshake",
                 redpen_mcp::USAGE
             );
             0
@@ -90,6 +90,13 @@ fn run(words: &[String]) -> i32 {
         Some("skill") => answered(skill_command(words).map(|text| (text, 0))),
         Some("doctor") => run_doctor(),
         Some("open") => answered(open_command(words).map(|text| (text, 0))),
+        Some("hook") => match data_folder() {
+            Ok(folder) => answered(hook_command(&folder, words)),
+            Err(why) => {
+                eprintln!("{why}");
+                1
+            }
+        },
         Some("plan") => match data_folder() {
             Ok(folder) => answered(plan_command(&folder, words)),
             Err(why) => {
@@ -435,6 +442,162 @@ fn wait_plan_round(
         }
         std::thread::sleep(Duration::from_millis(250));
     }
+}
+
+// MARK: Claude Code `ExitPlanMode` hook (`redpen hook exit-plan` / `redpen hook install`)
+
+fn hook_command(data_folder: &Path, words: &[String]) -> Result<(String, i32), String> {
+    match words.get(1).map(String::as_str) {
+        Some("exit-plan") => hook_exit_plan(data_folder),
+        Some("install") => hook_install().map(|msg| (msg, 0)),
+        _ => Err("Usage: redpen hook <exit-plan|install>".into()),
+    }
+}
+
+fn hook_exit_plan(data_folder: &Path) -> Result<(String, i32), String> {
+    let mut raw = String::new();
+    io::stdin()
+        .read_to_string(&mut raw)
+        .map_err(|e| format!("couldn't read hook JSON on stdin: {e}"))?;
+    let input: Value = serde_json::from_str(raw.trim()).unwrap_or(Value::Null);
+    let event = input
+        .get("hook_event_name")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    let cwd = input.get("cwd").and_then(Value::as_str);
+
+    let plan_file = input
+        .pointer("/tool_input/plan_file")
+        .or_else(|| input.get("plan_file"))
+        .and_then(Value::as_str);
+    let markdown = input
+        .pointer("/tool_input/plan")
+        .or_else(|| input.get("plan"))
+        .and_then(Value::as_str)
+        .map(str::to_string)
+        .or_else(|| plan_file.and_then(|fp| std::fs::read_to_string(fp).ok()))
+        .unwrap_or_default();
+
+    if markdown.trim().is_empty() {
+        return Ok((String::new(), 0));
+    }
+
+    let title = markdown
+        .lines()
+        .find_map(|l| l.strip_prefix("# ").map(str::trim))
+        .filter(|s| !s.is_empty())
+        .unwrap_or("Claude Code Plan")
+        .to_string();
+
+    let session_id = input
+        .get("session_id")
+        .and_then(Value::as_str)
+        .map(|s| format!("claude-plan-{}", &s[..s.len().min(12)]));
+
+    let plan = live::upsert_plan(
+        data_folder,
+        session_id.as_deref(),
+        &title,
+        &markdown,
+        plan_file,
+        cwd,
+    )
+    .map_err(|e| e.to_string())?;
+
+    let url = format!("redpen-native:plan/{}", percent_encode(&plan.id));
+    let _ = open_url(&url);
+
+    let Some(round) = wait_plan_round(data_folder, &plan.id, None)? else {
+        return Ok((String::new(), 0));
+    };
+
+    let approved = round.verdict() == ReviewVerdict::Approve;
+    let out = if event == "PermissionRequest" {
+        if approved {
+            json!({
+                "hookSpecificOutput": {
+                    "hookEventName": "PermissionRequest",
+                    "decision": { "behavior": "allow" }
+                }
+            })
+            .to_string()
+        } else {
+            json!({
+                "hookSpecificOutput": {
+                    "hookEventName": "PermissionRequest",
+                    "decision": { "behavior": "deny", "message": round.text }
+                }
+            })
+            .to_string()
+        }
+    } else if approved {
+        String::new()
+    } else {
+        json!({ "decision": "block", "reason": round.text }).to_string()
+    };
+    Ok((out, 0))
+}
+
+fn hook_install() -> Result<String, String> {
+    let home = std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .ok_or("no HOME folder found")?;
+    let settings_path = home.join(".claude/settings.json");
+    let mut root: Value = match std::fs::read_to_string(&settings_path) {
+        Ok(text) if !text.trim().is_empty() => serde_json::from_str(&text)
+            .map_err(|e| format!("{} isn't valid JSON: {e}", settings_path.display()))?,
+        _ => json!({}),
+    };
+    let command = std::env::current_exe()
+        .ok()
+        .map(|p| {
+            let s = p.display().to_string();
+            if s.contains(' ') {
+                format!("\"{s}\" hook exit-plan")
+            } else {
+                format!("{s} hook exit-plan")
+            }
+        })
+        .unwrap_or_else(|| "redpen hook exit-plan".into());
+
+    let hooks = root
+        .as_object_mut()
+        .ok_or("~/.claude/settings.json must be a JSON object")?
+        .entry("hooks")
+        .or_insert_with(|| json!({}));
+    let list = hooks
+        .as_object_mut()
+        .ok_or("hooks in ~/.claude/settings.json must be an object")?
+        .entry("PermissionRequest")
+        .or_insert_with(|| json!([]))
+        .as_array_mut()
+        .ok_or("hooks.PermissionRequest must be an array")?;
+
+    let entry = json!({
+        "matcher": "ExitPlanMode",
+        "hooks": [{
+            "type": "command",
+            "command": command,
+            "timeout": 345600
+        }]
+    });
+
+    if let Some(existing) = list
+        .iter_mut()
+        .find(|item| item.get("matcher").and_then(Value::as_str) == Some("ExitPlanMode"))
+    {
+        *existing = entry;
+    } else {
+        list.push(entry);
+    }
+
+    let bytes = serde_json::to_vec_pretty(&root).map_err(|e| e.to_string())?;
+    redpen_core::write_atomically(&settings_path, &bytes)
+        .map_err(|e| format!("couldn't write {}: {e}", settings_path.display()))?;
+    Ok(format!(
+        "Installed ExitPlanMode hook in {} (runs `{command}`).",
+        settings_path.display()
+    ))
 }
 
 // MARK: `redpen skill`
@@ -1019,6 +1182,9 @@ fn mcp_add_plan_note(data_folder: &Path, args: &Value) -> Result<String, String>
         None,
         options,
         multi_select,
+        args.get("suggestion")
+            .and_then(Value::as_str)
+            .map(str::to_string),
     )
     .map_err(|e| e.to_string())?;
     Ok(format!(
@@ -1055,6 +1221,7 @@ fn mcp_reply_plan_note(data_folder: &Path, args: &Value) -> Result<String, Strin
         Some(note_id),
         vec![],
         false,
+        None,
     )
     .map_err(|e| e.to_string())?;
     if resolve {

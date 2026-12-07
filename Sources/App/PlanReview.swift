@@ -105,10 +105,13 @@ extension AppModel {
         }
     }
 
-    func addPlanNote(quote: String?, line: UInt32?, ink: NoteInk, body: String, replyTo: Int64? = nil) async {
+    func addPlanNote(
+        quote: String?, line: UInt32?, ink: NoteInk, body: String, replyTo: Int64? = nil, suggestion: String? = nil
+    ) async {
         guard let engine, let planId = live.activePlan?.id else { return }
         do {
-            _ = try await engine.addPlanNote(planId, quote: quote, line: line, ink: ink, body: body, replyTo: replyTo)
+            _ = try await engine.addPlanNote(
+                planId, quote: quote, line: line, ink: ink, body: body, replyTo: replyTo, suggestion: suggestion)
             await reloadPlans()
         } catch {
             live.problem = said(error)
@@ -298,9 +301,10 @@ extension Engine {
     }
 
     @concurrent func addPlanNote(
-        _ planId: String, quote: String?, line: UInt32?, ink: NoteInk, body: String, replyTo: Int64?
+        _ planId: String, quote: String?, line: UInt32?, ink: NoteInk, body: String, replyTo: Int64?, suggestion: String?
     ) async throws -> Int64 {
-        try core.addPlanNote(planId: planId, quote: quote, line: line, ink: ink, body: body, replyTo: replyTo)
+        try core.addPlanNote(
+            planId: planId, quote: quote, line: line, ink: ink, body: body, replyTo: replyTo, suggestion: suggestion)
     }
 
     @concurrent func answerPlanOptions(_ planId: String, noteId: Int64, selected: [String]) async throws {

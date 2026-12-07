@@ -286,6 +286,9 @@ struct StoredPlanNote {
     multi_select: bool,
     #[serde(default)]
     selected_options: Vec<String>,
+    /// Optional replacement text for `quote` (`Some("")` means delete the quoted text).
+    #[serde(default)]
+    suggestion: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -358,6 +361,7 @@ pub struct PlanNote {
     pub options: Vec<String>,
     pub multi_select: bool,
     pub selected_options: Vec<String>,
+    pub suggestion: Option<String>,
 }
 
 /// A full plan as shown in the Plan Review pane.
@@ -432,6 +436,7 @@ fn to_plan_view(data_folder: &Path, plan: StoredPlan) -> PlanView {
                 options: n.options,
                 multi_select: n.multi_select,
                 selected_options: n.selected_options,
+                suggestion: n.suggestion,
             })
             .collect(),
         listening,
@@ -611,7 +616,7 @@ pub fn delete_plan(data_folder: &Path, id: &str) -> Result<(), FfiError> {
     Ok(())
 }
 
-/// Adds a note, reply, or agent multiple-choice question to a plan.
+/// Adds a note, reply, suggestion, or agent multiple-choice question to a plan.
 #[allow(clippy::too_many_arguments)]
 pub fn add_plan_note(
     data_folder: &Path,
@@ -624,10 +629,13 @@ pub fn add_plan_note(
     reply_to: Option<i64>,
     options: Vec<String>,
     multi_select: bool,
+    suggestion: Option<String>,
 ) -> Result<i64, FfiError> {
     let body = body.trim().to_string();
-    if body.is_empty() {
-        return Err(FfiError::Other("A note needs words.".into()));
+    if body.is_empty() && suggestion.is_none() {
+        return Err(FfiError::Other(
+            "A note needs words or a suggested change.".into(),
+        ));
     }
     let mut plan = read_stored_plan(data_folder, plan_id)
         .ok_or_else(|| FfiError::Other(format!("There's no plan called {plan_id}.")))?;
@@ -659,6 +667,7 @@ pub fn add_plan_note(
         options,
         multi_select,
         selected_options: vec![],
+        suggestion,
     });
     write_stored_plan(data_folder, &plan)?;
     Ok(id)
@@ -767,7 +776,19 @@ fn format_plan_round(
                 text.push_str(&format!("> {qline}\n"));
             }
         }
-        text.push_str(&format!("{}\n", note.body.trim()));
+        if !note.body.trim().is_empty() {
+            text.push_str(&format!("{}\n", note.body.trim()));
+        }
+        if let Some(suggestion) = &note.suggestion {
+            if suggestion.is_empty() {
+                text.push_str("Delete the quoted text.\n");
+            } else {
+                text.push_str(&format!(
+                    "Replace with:\n```\n{}\n```\n",
+                    suggestion.trim_end()
+                ));
+            }
+        }
         if !note.selected_options.is_empty() {
             text.push_str(&format!("Selected: {}\n", note.selected_options.join(", ")));
         }
@@ -878,6 +899,16 @@ pub fn format_plan_notes(data_folder: &Path, plan_id: &str) -> Result<String, St
         }
         for line in note.body.lines() {
             out.push_str(&format!("  {line}\n"));
+        }
+        if let Some(suggestion) = &note.suggestion {
+            if suggestion.is_empty() {
+                out.push_str("  suggests deleting the quoted text\n");
+            } else {
+                out.push_str("  suggests replacing with:\n");
+                for sline in suggestion.lines() {
+                    out.push_str(&format!("  | {sline}\n"));
+                }
+            }
         }
         if !note.options.is_empty() {
             out.push_str(&format!("  options: {}\n", note.options.join(" | ")));
@@ -1000,7 +1031,8 @@ impl Core {
         delete_plan(&self.folder, &id)
     }
 
-    /// Adds a user note or reply to a plan.
+    /// Adds a user note, reply, or text replacement/deletion suggestion to a plan.
+    #[allow(clippy::too_many_arguments)]
     pub fn add_plan_note(
         &self,
         plan_id: String,
@@ -1009,6 +1041,7 @@ impl Core {
         ink: NoteInk,
         body: String,
         reply_to: Option<i64>,
+        suggestion: Option<String>,
     ) -> Result<i64, FfiError> {
         add_plan_note(
             &self.folder,
@@ -1021,6 +1054,7 @@ impl Core {
             reply_to,
             vec![],
             false,
+            suggestion,
         )
     }
 
@@ -1118,12 +1152,13 @@ mod tests {
             None,
             vec!["Lax".into(), "Strict".into()],
             false,
+            None,
         )
         .unwrap();
         core.answer_plan_options(plan.id.clone(), q, vec!["Lax".into()])
             .unwrap();
 
-        // User adds a Wrong note.
+        // User adds a Wrong note with a suggested replacement.
         let n = core
             .add_plan_note(
                 plan.id.clone(),
@@ -1132,6 +1167,7 @@ mod tests {
                 NoteInk::Wrong,
                 "Set HttpOnly and Secure too.".into(),
                 None,
+                Some("Move sessions to Secure, HttpOnly cookies.".into()),
             )
             .unwrap();
         assert_eq!(n, 2);

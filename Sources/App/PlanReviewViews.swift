@@ -223,10 +223,16 @@ struct PlanDetailView: View {
     @Bindable var model: AppModel
     @State private var composingBlockId: Int?
     @State private var composingGeneral = false
+    @State private var composingQuote: String?
+    @State private var composingSuggesting = false
     @State private var draftBody = ""
+    @State private var draftSuggestion = ""
     @State private var draftInk = NoteInk.consider
     @State private var replyingTo: Int64?
     @State private var replyBody = ""
+    /// Current text selection inside a plan block, for Plannotator-style inline Comment / Suggest / Delete.
+    @State private var selectedBlockId: Int?
+    @State private var selectedText = ""
 
     var body: some View {
         Group {
@@ -246,6 +252,9 @@ struct PlanDetailView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .background(Color(nsColor: .textBackgroundColor))
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    unsentBar(plan)
+                }
             } else {
                 ContentUnavailableView("No Plan Selected", systemImage: "doc.text",
                                        description: Text("Open a Markdown plan or have an agent call open_plan."))
@@ -329,20 +338,56 @@ struct PlanDetailView: View {
         }
     }
 
+    /// Bottom bar shown whenever there are unsent notes, replies, or selected option answers on the plan.
+    @ViewBuilder
+    private func unsentBar(_ plan: PlanView) -> some View {
+        let unsent = plan.notes.filter { !$0.resolved && !$0.sent && ($0.by == "you" || !$0.selectedOptions.isEmpty) }.count
+        if unsent > 0 {
+            HStack(spacing: 12) {
+                Image(systemName: "paperplane.circle.fill")
+                    .foregroundStyle(Color.accentColor)
+                Text(unsent == 1 ? "1 unsent response ready for the agent" : "\(unsent) unsent responses ready for the agent")
+                    .font(.callout.weight(.medium))
+                Spacer()
+                Button("Approve") {
+                    model.openPlanRound(verdict: .approve)
+                }
+                Button("Send to Agent") {
+                    model.openPlanRound(verdict: .requestChanges)
+                }
+                .buttonStyle(.borderedProminent)
+            }
+            .padding(.horizontal, 18)
+            .padding(.vertical, 10)
+            .background(.bar)
+            .overlay(alignment: .top) { Divider() }
+        }
+    }
+
     @ViewBuilder
     private func blockView(_ block: PlanBlock, in plan: PlanView, allBlocks: [PlanBlock]) -> some View {
         let attached = notesFor(block: block, in: plan, allBlocks: allBlocks)
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .top, spacing: 8) {
-                MarkdownView(block.markdown)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                SelectablePlanBlock(markdown: block.markdown) { text in
+                    if !text.isEmpty {
+                        selectedBlockId = block.id
+                        selectedText = text
+                    } else if selectedBlockId == block.id {
+                        selectedText = ""
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 Button {
                     if composingBlockId == block.id {
                         composingBlockId = nil
                     } else {
                         composingGeneral = false
                         composingBlockId = block.id
+                        composingQuote = block.quote
+                        composingSuggesting = false
                         draftBody = ""
+                        draftSuggestion = ""
                     }
                 } label: {
                     Image(systemName: "plus.bubble")
@@ -350,7 +395,7 @@ struct PlanDetailView: View {
                         .foregroundStyle(.secondary)
                 }
                 .buttonStyle(.borderless)
-                .help("Add a note on this block")
+                .help("Add a note on this block (or highlight text to comment, replace, or delete)")
             }
             .padding(8)
             .background(
@@ -358,9 +403,58 @@ struct PlanDetailView: View {
                 in: RoundedRectangle(cornerRadius: 8)
             )
 
+            // Plannotator-style action bar for highlighted text in this block.
+            if selectedBlockId == block.id && !selectedText.isEmpty && composingBlockId != block.id {
+                HStack(spacing: 8) {
+                    Text("“\(selectedText.prefix(60))\(selectedText.count > 60 ? "…" : "")”")
+                        .font(.caption.italic())
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                    Spacer()
+                    Button("Comment", systemImage: "text.bubble") {
+                        composingGeneral = false
+                        composingBlockId = block.id
+                        composingQuote = selectedText
+                        composingSuggesting = false
+                        draftInk = .consider
+                        draftBody = ""
+                        draftSuggestion = ""
+                    }
+                    .controlSize(.small)
+                    Button("Suggest Change", systemImage: "pencil.line") {
+                        composingGeneral = false
+                        composingBlockId = block.id
+                        composingQuote = selectedText
+                        composingSuggesting = true
+                        draftInk = .consider
+                        draftBody = ""
+                        draftSuggestion = selectedText
+                    }
+                    .controlSize(.small)
+                    .buttonStyle(.borderedProminent)
+                    Button("Delete Text", systemImage: "strikethrough") {
+                        let quote = selectedText
+                        selectedText = ""
+                        Task {
+                            await model.addPlanNote(
+                                quote: quote, line: block.startLine, ink: .wrong,
+                                body: "Delete this.", suggestion: "")
+                        }
+                    }
+                    .controlSize(.small)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(Color.accentColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.accentColor.opacity(0.25)))
+            }
+
             if composingBlockId == block.id {
-                noteComposer(quote: block.quote, line: block.startLine) {
+                noteComposer(quote: composingQuote ?? block.quote, line: block.startLine) {
                     composingBlockId = nil
+                    composingQuote = nil
+                    composingSuggesting = false
+                    selectedText = ""
                 }
             }
 
@@ -392,6 +486,12 @@ struct PlanDetailView: View {
 
     private func noteComposer(quote: String?, line: UInt32?, onClose: @escaping () -> Void) -> some View {
         VStack(alignment: .leading, spacing: 8) {
+            if let quote, !quote.isEmpty {
+                Text("“\(quote)”")
+                    .font(.caption.italic())
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+            }
             HStack(spacing: 6) {
                 Picker("Ink", selection: $draftInk) {
                     ForEach([NoteInk.wrong, .consider, .note], id: \.self) { ink in
@@ -401,19 +501,41 @@ struct PlanDetailView: View {
                 .pickerStyle(.segmented)
                 .labelsHidden()
                 .frame(maxWidth: 280)
+                if quote != nil {
+                    Toggle("Suggest replacement", isOn: $composingSuggesting)
+                        .toggleStyle(.checkbox)
+                        .font(.caption)
+                        .onChange(of: composingSuggesting) { _, on in
+                            if on && draftSuggestion.isEmpty { draftSuggestion = quote ?? "" }
+                        }
+                }
                 Spacer()
                 Button("Cancel") { onClose() }
                 Button("Add Note") {
                     let body = draftBody
                     let ink = draftInk
+                    let suggestion: String? = composingSuggesting ? draftSuggestion : nil
                     draftBody = ""
+                    draftSuggestion = ""
                     onClose()
-                    Task { await model.addPlanNote(quote: quote, line: line, ink: ink, body: body) }
+                    Task {
+                        await model.addPlanNote(
+                            quote: quote, line: line, ink: ink, body: body, suggestion: suggestion)
+                    }
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(draftBody.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .disabled(draftBody.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !composingSuggesting)
             }
-            TextField("Note", text: $draftBody, prompt: Text("Write your note or question…"), axis: .vertical)
+            if composingSuggesting {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Replacement text (leave empty to delete)").font(.caption).foregroundStyle(.secondary)
+                    TextField("Replacement", text: $draftSuggestion, prompt: Text("New text…"), axis: .vertical)
+                        .font(.callout.monospaced())
+                        .lineLimit(2...6)
+                        .textFieldStyle(.roundedBorder)
+                }
+            }
+            TextField("Note", text: $draftBody, prompt: Text(composingSuggesting ? "Why? (optional)" : "Write your note or question…"), axis: .vertical)
                 .lineLimit(2...6)
                 .textFieldStyle(.roundedBorder)
         }
@@ -456,8 +578,35 @@ struct PlanDetailView: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
             }
-            MarkdownView(note.body)
-                .opacity(note.resolved ? 0.65 : 1)
+            if !note.body.isEmpty {
+                MarkdownView(note.body)
+                    .opacity(note.resolved ? 0.65 : 1)
+            }
+
+            // Suggested replacement or deletion diff preview (Plannotator-style).
+            if let suggestion = note.suggestion {
+                VStack(alignment: .leading, spacing: 4) {
+                    if let quote = note.quote, !quote.isEmpty {
+                        Text(verbatim: "− \(quote)")
+                            .font(.callout.monospaced())
+                            .strikethrough(suggestion.isEmpty)
+                            .foregroundStyle(.red)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(.red.opacity(0.08), in: RoundedRectangle(cornerRadius: 4))
+                    }
+                    if !suggestion.isEmpty {
+                        Text(verbatim: "+ \(suggestion)")
+                            .font(.callout.monospaced())
+                            .foregroundStyle(.green)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(.green.opacity(0.08), in: RoundedRectangle(cornerRadius: 4))
+                    }
+                }
+            }
 
             // Agent multiple-choice question pills (Dottie-style).
             if !note.options.isEmpty {
@@ -625,4 +774,129 @@ struct PlanRoundSheet: View {
 private struct PlanRoundAsk: Hashable {
     let summary: String
     let verdict: ReviewVerdict
+}
+
+/// Read-only, natively selectable Markdown block backed by `NSTextView` so the user can drag-highlight any phrase in a
+/// plan to comment, suggest a replacement, or delete it.
+struct SelectablePlanBlock: NSViewRepresentable {
+    let markdown: String
+    let onSelect: (String) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(onSelect: onSelect) }
+
+    func makeNSView(context: Context) -> PlanBlockTextView {
+        let view = PlanBlockTextView()
+        view.isEditable = false
+        view.isSelectable = true
+        view.drawsBackground = false
+        view.textContainerInset = .zero
+        view.textContainer?.lineFragmentPadding = 0
+        view.textContainer?.widthTracksTextView = true
+        view.isVerticallyResizable = true
+        view.isHorizontallyResizable = false
+        view.delegate = context.coordinator
+        view.apply(markdown: markdown)
+        return view
+    }
+
+    func updateNSView(_ view: PlanBlockTextView, context: Context) {
+        context.coordinator.onSelect = onSelect
+        if view.sourceMarkdown != markdown {
+            view.apply(markdown: markdown)
+        }
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: PlanBlockTextView, context: Context) -> CGSize? {
+        let width = max(proposal.width ?? 720, 80)
+        // Measure without mutating nsView.frame so SwiftUI never re-enters layout in a loop.
+        let rect = nsView.rendered.boundingRect(
+            with: NSSize(width: width, height: .greatestFiniteMagnitude),
+            options: [.usesLineFragmentOrigin, .usesFontLeading]
+        )
+        return CGSize(width: width, height: max(ceil(rect.height) + 4, 20))
+    }
+
+    @MainActor final class Coordinator: NSObject, NSTextViewDelegate {
+        var onSelect: (String) -> Void
+        init(onSelect: @escaping (String) -> Void) { self.onSelect = onSelect }
+
+        func textViewDidChangeSelection(_ notification: Notification) {
+            guard let tv = notification.object as? NSTextView else { return }
+            let range = tv.selectedRange()
+            guard range.length > 0 else {
+                onSelect("")
+                return
+            }
+            let text = (tv.string as NSString).substring(with: range).trimmingCharacters(in: .whitespacesAndNewlines)
+            onSelect(text)
+        }
+    }
+}
+
+final class PlanBlockTextView: NSTextView {
+    var sourceMarkdown = ""
+    var rendered = NSAttributedString()
+
+    func apply(markdown: String) {
+        sourceMarkdown = markdown
+        let attr = Self.render(markdown)
+        rendered = attr
+        textStorage?.setAttributedString(attr)
+    }
+
+    private static func render(_ markdown: String) -> NSAttributedString {
+        let trimmed = markdown.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Fenced code block
+        if trimmed.hasPrefix("```") || trimmed.hasPrefix("~~~") {
+            var lines = trimmed.components(separatedBy: "\n")
+            if !lines.isEmpty { lines.removeFirst() }
+            if let last = lines.last, last.trimmingCharacters(in: .whitespaces).hasPrefix("```")
+                || last.trimmingCharacters(in: .whitespaces).hasPrefix("~~~") {
+                lines.removeLast()
+            }
+            let code = lines.joined(separator: "\n")
+            return NSAttributedString(string: code, attributes: [
+                .font: NSFont.monospacedSystemFont(ofSize: 12.5, weight: .regular),
+                .foregroundColor: NSColor.labelColor,
+            ])
+        }
+        // Headings
+        if trimmed.hasPrefix("#") {
+            let hashes = trimmed.prefix(while: { $0 == "#" }).count
+            let title = String(trimmed.dropFirst(hashes)).trimmingCharacters(in: .whitespaces)
+            let size: CGFloat = switch hashes {
+            case 1: 20
+            case 2: 16
+            default: 14
+            }
+            return NSAttributedString(string: title, attributes: [
+                .font: NSFont.systemFont(ofSize: size, weight: .semibold),
+                .foregroundColor: NSColor.labelColor,
+            ])
+        }
+        // Paragraphs and lists with inline Markdown formatting
+        let baseFont = NSFont.systemFont(ofSize: 13.5)
+        let style = NSMutableParagraphStyle()
+        style.lineSpacing = 3
+        if let attr = try? AttributedString(
+            markdown: trimmed,
+            options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)
+        ) {
+            let ns = NSMutableAttributedString(attr)
+            let full = NSRange(location: 0, length: ns.length)
+            ns.addAttribute(.foregroundColor, value: NSColor.labelColor, range: full)
+            ns.addAttribute(.paragraphStyle, value: style, range: full)
+            ns.enumerateAttribute(.font, in: full) { value, range, _ in
+                if value == nil {
+                    ns.addAttribute(.font, value: baseFont, range: range)
+                }
+            }
+            return ns
+        }
+        return NSAttributedString(string: trimmed, attributes: [
+            .font: baseFont,
+            .foregroundColor: NSColor.labelColor,
+            .paragraphStyle: style,
+        ])
+    }
 }

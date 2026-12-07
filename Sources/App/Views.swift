@@ -20,11 +20,26 @@ struct RootView: View {
         }
         .listsSheets(model)
         .triageSheets(model)
-        .task { await model.reload() }
+        .task {
+            await model.reload()
+            await model.reloadPlans()
+        }
+        .task {
+            // Lightweight live sync for Plans and Local Changes (agent replies, tours, `Agent listening` pill).
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(1500))
+                guard !Task.isCancelled else { break }
+                await model.syncPlansOnce()
+                if case .local = model.destination {
+                    await model.syncLocalOnce()
+                }
+            }
+        }
         .onAppear { model.undoManager = undoManager }
         .onChange(of: undoManager) { _, manager in model.undoManager = manager }
         .task(id: model.destination) {
             if case .local(let folder) = model.destination { await model.loadChanges(folder) }
+            if case .plan(let id) = model.destination { await model.openPlan(id: id) }
         }
     }
 }
@@ -40,6 +55,8 @@ struct QueueColumn: View {
         Group {
             if case .local = model.destination {
                 FileList(model: model)
+            } else if case .plan = model.destination {
+                PlanOutlineColumn(model: model)
             } else if model.loaded || model.error != nil {
                 QueueList(model: model)
             } else {
@@ -59,6 +76,12 @@ struct DetailColumn: View {
     var body: some View {
         if case .local = model.destination {
             ChangesDetail(model: model)
+                .inspector(isPresented: Bindable(model.agent).shown) {
+                    AgentPanel(model: model).inspectorColumnWidth(min: 280, ideal: 340, max: 520)
+                        .environment(\.openURL, OpenURLAction { model.around.handle($0, in: model) })
+                }
+        } else if case .plan = model.destination {
+            PlanDetailView(model: model)
         } else {
             Group {
                 if let pull = model.pull {
@@ -106,11 +129,20 @@ struct Sidebar: View {
                     Label(URL(filePath: folder).lastPathComponent, systemImage: "folder")
                         .help(folder)
                         .tag(Destination.local(folder))
+                        .contextMenu {
+                            Button("Reveal in Finder") {
+                                NSWorkspace.shared.activateFileViewerSelecting([URL(filePath: folder)])
+                            }
+                            Button("Remove from Sidebar", role: .destructive) {
+                                model.removeFolder(folder)
+                            }
+                        }
                 }
                 CommandButton(id: "local.open", model: model, title: "Open Folder…", symbol: "plus")
                     .buttonStyle(.plain)
                     .foregroundStyle(.secondary)
             }
+            PlansSidebarSection(model: model)
         }
     }
 }
@@ -664,6 +696,17 @@ struct ChangesDetail: View {
         }
         .toolbar {
             let inConflicts = model.conflicts.shown(in: model)
+            if let listener = model.live.localListener, !inConflicts {
+                AgentListeningPill(listener: listener)
+            }
+            if model.live.localUpdatedOnDisk, !inConflicts, case .local(let folder) = model.destination {
+                Button("Changes updated", systemImage: "arrow.triangle.2.circlepath") {
+                    Task { await model.loadChanges(folder) }
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .help("Files changed on disk — click to reload Local Changes")
+            }
             // View › Show or Hide the Tour, ⌥⌘I, as a toggle.
             Toggle("Tour", systemImage: "map", isOn: Binding(
                 get: { model.showsTour }, set: { _ in AppCommands.run("changes.tour", model) }))

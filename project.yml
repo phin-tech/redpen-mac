@@ -44,6 +44,20 @@ targets:
       - path: Generated/redpen_ffi.swift
       - path: Resources/AppIcon.icns
         buildPhase: resources
+    postBuildScripts:
+      - name: Embed redpen CLI and MCP helper
+        basedOnDependencyAnalysis: false
+        script: |
+          SRC="${SRCROOT}/ffi/target/release/redpen"
+          DST="${TARGET_BUILD_DIR}/${CONTENTS_FOLDER_PATH}/Helpers/redpen"
+          if [ -f "$SRC" ]; then
+            mkdir -p "$(dirname "$DST")"
+            cp "$SRC" "$DST"
+            chmod 755 "$DST"
+            if [ -n "${EXPANDED_CODE_SIGN_IDENTITY:-}" ] && [ "${EXPANDED_CODE_SIGN_IDENTITY}" != "-" ]; then
+              /usr/bin/codesign --force --sign "${EXPANDED_CODE_SIGN_IDENTITY}" -o runtime --timestamp=none "$DST"
+            fi
+          fi
     # The Info Xcode makes, with this app's link scheme (`redpen-native:`), icon, and Sparkle feed.
     info:
       path: Generated/Info.plist

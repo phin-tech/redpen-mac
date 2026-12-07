@@ -75,28 +75,58 @@ struct HotkeySection: View {
     }
 }
 
-/// General's command line: the `redpen` command and the agent skill, each installed or not, with a button to.
+/// General's command line: the `redpen` command, agent skills, and MCP server config.
 struct CommandLineSection: View {
     @Bindable var around: Around
+    @State private var copiedMcp: String?
 
     var body: some View {
         Section {
             if let cli = around.cli {
                 row("redpen command", cli.command, at: cli.commandAt, skill: false)
-                row("Agent skill", cli.skill, at: cli.skillAt, skill: true)
+                row("Agent skill", combinedSkill(cli), at: "\(cli.skillAt) & \(cli.agentsSkillAt)", skill: true)
+                LabeledContent {
+                    HStack(spacing: 8) {
+                        Button(copiedMcp == "cli" ? "Copied" : "Copy claude mcp add") {
+                            copyMcp(cli.mcpCommand, tag: "cli")
+                        }
+                        Button(copiedMcp == "json" ? "Copied" : "Copy JSON") {
+                            copyMcp(cli.mcpJson, tag: "json")
+                        }
+                    }
+                } label: {
+                    Text("MCP server")
+                    Text(verbatim: cli.mcpCommand)
+                        .font(.callout.monospaced())
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
             } else {
-                Label("REDPEN_BINARY isn’t set, so there’s no Red Pen binary to install. Run the app with scripts/run.",
+                Label("The bundled redpen helper wasn’t found in this build. Rebuild with scripts/build.",
                       systemImage: "exclamationmark.triangle")
                     .foregroundStyle(.secondary)
             }
         } header: {
-            Text("Command Line")
+            Text("Command Line & MCP")
         } footer: {
-            Text("The command is a link to Red Pen’s own binary, which serves the agent its tools; the skill tells an "
-                + "agent how to run it.")
+            Text("The bundled redpen binary runs both the CLI (`redpen poll`, `redpen open`, `redpen plan`, `redpen doctor`) "
+                + "and the live MCP server (`redpen mcp`) for Local Changes and Plan Review.")
                 .foregroundStyle(.secondary)
         }
         .task { await around.loadCli() }
+    }
+
+    private func combinedSkill(_ cli: CliState) -> Installed {
+        if cli.skill == .current && cli.agentsSkill == .current { return .current }
+        if cli.skill == .no && cli.agentsSkill == .no { return .no }
+        return .other(what: "partially installed or from another version")
+    }
+
+    private func copyMcp(_ text: String, tag: String) {
+        let board = NSPasteboard.general
+        board.clearContents()
+        board.setString(text, forType: .string)
+        copiedMcp = tag
     }
 
     private func row(_ title: String, _ installed: Installed, at: String, skill: Bool) -> some View {

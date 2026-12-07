@@ -1292,6 +1292,7 @@ dependencies = [
  "redpen-core",
  "redpen-forges",
  "redpen-mcp",
+ "serde",
  "serde_json",
  "thiserror",
  "toml",

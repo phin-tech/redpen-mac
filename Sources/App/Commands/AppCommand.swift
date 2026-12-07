@@ -89,9 +89,10 @@ struct CommandContext {
     /// The clicked file, else the file of what's selected in the changes shown.
     var targetFile: String? { file ?? (showsChanges ? model.reviewing.currentFile : nil) }
 
-    /// Whether a pull request is selected in a list, rather than Local Changes being shown.
+    /// Whether a pull request is selected in a list, rather than Local Changes or a Plan being shown.
     var pullInList: Bool {
         if case .local = model.destination { return false }
+        if case .plan = model.destination { return false }
         return model.pull != nil
     }
 

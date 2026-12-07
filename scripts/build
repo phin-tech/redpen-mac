@@ -19,7 +19,7 @@ rm -rf "$app"
 ) >&2
 xcodegen generate --quiet >&2
 if ! xcodebuild -project RedPenMac.xcodeproj -scheme RedPenMac -configuration "$configuration" \
-    -derivedDataPath build -quiet build >"$log" 2>&1; then
+    -derivedDataPath build ENABLE_HARDENED_RUNTIME=NO -quiet build >"$log" 2>&1; then
     # xcodebuild's own noise (simulators, plug-ins) isn't the app's; its errors are the lines naming a source file.
     grep -E '^/.*: error:' "$log" | sort -u >&2 || tail -30 "$log" >&2
     echo "The build failed; all of it is in $log." >&2

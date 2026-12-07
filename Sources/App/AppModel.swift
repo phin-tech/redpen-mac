@@ -1,10 +1,11 @@
 import AppKit
 import Observation
 
-/// What the sidebar can show: a Place over the lists, or a branch's Local Changes.
+/// What the sidebar can show: a Place over the lists, a branch's Local Changes, or a Plan Review.
 enum Destination: Hashable {
     case place(Place)
     case local(String)
+    case plan(String)
     /// A Saved Search, by its name.
     case search(String)
 }
@@ -119,6 +120,8 @@ final class AppModel {
     let rounds = RoundState()
     /// The conflicts Local Changes' clone is stopped on (`Conflicts.swift`).
     let conflicts = ConflictsModel()
+    /// Live review sync and Plan Review (`PlanReview.swift`).
+    let live = LiveState()
 
     init() {
         var failure: String?
@@ -132,6 +135,11 @@ final class AppModel {
         agent = AgentModel(engine: engine)
         around = Around(engine: engine)
         error = failure
+        if !Driver.isDriving {
+            folders = NativeState.shared.stored.localFolders.filter {
+                FileManager.default.fileExists(atPath: $0)
+            }
+        }
         agent.wire(to: self)
     }
 
@@ -237,7 +245,12 @@ final class AppModel {
     }
 
     func open(folder: String) {
-        if !folders.contains(folder) { folders.append(folder) }
+        if !folders.contains(folder) {
+            folders.append(folder)
+            if !Driver.isDriving {
+                NativeState.shared.stored.localFolders = folders
+            }
+        }
         destination = .local(folder)
     }
 
@@ -247,6 +260,10 @@ final class AppModel {
         defer { loading = false }
         do {
             let (local, files) = try await engine.changes(folder)
+            live.localUpdatedOnDisk = false
+            live.localTickCount = 0
+            live.lastNotesStamp = (try? await engine.notesChanged()) ?? 0
+            live.localListener = await engine.liveListener(local.key)
             await show(Subject(local: local, folder: folder), files: files) { $0.destination == .local(folder) }
         } catch {
             changes = nil

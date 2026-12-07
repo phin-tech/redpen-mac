@@ -38,6 +38,8 @@ final class NativeState {
         var tabs: [KeptTab] = []
         /// The kept tab shown last, shown again at launch.
         var activeTab: String?
+        /// Local Changes clone folders kept in the sidebar between runs.
+        var localFolders: [String] = []
 
         init() {}
 
@@ -50,6 +52,7 @@ final class NativeState {
             appearance = try container.decodeIfPresent(Appearance.self, forKey: .appearance) ?? .system
             tabs = try container.decodeIfPresent([KeptTab].self, forKey: .tabs) ?? []
             activeTab = try container.decodeIfPresent(String.self, forKey: .activeTab)
+            localFolders = try container.decodeIfPresent([String].self, forKey: .localFolders) ?? []
         }
     }
 

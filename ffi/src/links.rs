@@ -47,6 +47,14 @@ pub enum RedPenLink {
         end: Option<u32>,
         old_side: bool,
     },
+    /// Local Changes in a clone folder, opened from the CLI or an agent.
+    Local {
+        folder: String,
+    },
+    /// A Plan Review session, opened from the CLI or an agent.
+    Plan {
+        id: String,
+    },
     /// Nothing this app opens, and why.
     Nothing {
         why: String,
@@ -103,6 +111,26 @@ impl Core {
                     why: format!("{} isn't a pull request", &pull["pull/".len()..]),
                 },
             },
+            local if local.starts_with("local/") => {
+                let folder = percent_decode(&local["local/".len()..]);
+                if folder.is_empty() {
+                    RedPenLink::Nothing {
+                        why: "no folder was named".into(),
+                    }
+                } else {
+                    RedPenLink::Local { folder }
+                }
+            }
+            plan if plan.starts_with("plan/") => {
+                let id = percent_decode(&plan["plan/".len()..]);
+                if id.is_empty() {
+                    RedPenLink::Nothing {
+                        why: "no plan was named".into(),
+                    }
+                } else {
+                    RedPenLink::Plan { id }
+                }
+            }
             other => RedPenLink::Nothing {
                 why: format!("there's no {other} to open"),
             },
@@ -155,6 +183,35 @@ impl Core {
     }
 }
 
+/// Decodes `%XX` UTF-8 escapes in a URL path segment.
+fn percent_decode(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%'
+            && i + 2 < bytes.len()
+            && let (Some(hi), Some(lo)) = (hex(bytes[i + 1]), hex(bytes[i + 2]))
+        {
+            out.push((hi << 4) | lo);
+            i += 3;
+            continue;
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8(out).unwrap_or_else(|_| input.to_string())
+}
+
+fn hex(b: u8) -> Option<u8> {
+    match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        b'A'..=b'F' => Some(b - b'A' + 10),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -187,6 +244,18 @@ mod tests {
                 repo: "acme/api".into(),
                 number: 99,
                 key: None,
+            }
+        );
+        assert_eq!(
+            read("redpen-native:local/%2Ftmp%2Fmy%20repo"),
+            RedPenLink::Local {
+                folder: "/tmp/my repo".into(),
+            }
+        );
+        assert_eq!(
+            read("redpen-native:plan/auth-redesign"),
+            RedPenLink::Plan {
+                id: "auth-redesign".into(),
             }
         );
         for refused in [

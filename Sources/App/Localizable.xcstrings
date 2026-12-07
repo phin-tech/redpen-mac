@@ -76,6 +76,9 @@
     "Changes" : {
       "extractionState" : "manual"
     },
+    "Check for Updates…" : {
+      "extractionState" : "manual"
+    },
     "Check Again" : {
       "extractionState" : "manual"
     },
@@ -326,6 +329,9 @@
       "extractionState" : "manual"
     },
     "Open Local Changes…" : {
+      "extractionState" : "manual"
+    },
+    "Open Plan…" : {
       "extractionState" : "manual"
     },
     "Open the Stack on GitHub" : {

@@ -39,6 +39,8 @@ enum AppCommands {
     static let file: [AppCommand] = [
         AppCommand(id: "local.open", name: "Open Local Changes…", place: MenuPlace(spot: .file), key: CommandKey("o"),
                    keywords: ["folder", "branch", "clone"]) { $0.model.chooseFolder() },
+        AppCommand(id: "plan.open", name: "Open Plan…", place: MenuPlace(spot: .file),
+                   keywords: ["plan", "markdown", "spec", "design", "review"]) { $0.model.choosePlanFile() },
         AppCommand(id: "queue.pick", name: "Review a Pull Request…", place: MenuPlace(spot: .file),
                    key: CommandKey("o", [.command, .shift]),
                    keywords: ["pick", "address", "url", "link", "track", "closed", "merged"]) { $0.model.askPick() },
@@ -461,12 +463,18 @@ enum AppCommands {
                    keywords: ["file", "name"], isEnabled: { $0.targetFile != nil }) { context in
             if let file = context.targetFile { copy(file) }
         },
-        // In Local Changes it sends a Round to the agent writing them (`Rounds.swift`) instead.
+        // In Local Changes or Plan Review it sends a Round to the agent (`Rounds.swift` / `PlanReview.swift`) instead.
         AppCommand(id: "changes.review", name: "Review…", place: MenuPlace(spot: .changes, section: 3),
-                   key: CommandKey(key: .return), keywords: ["post", "submit", "approve", "round", "agent", "poll"],
-                   title: { $0.model.showsLocalChanges ? "Send a Round…" : nil },
-                   isEnabled: { $0.model.showsPullChanges || $0.model.showsLocalChanges }) { context in
-            if context.model.showsLocalChanges { context.model.openRound() } else { context.model.openReview() }
+                   key: CommandKey(key: .return), keywords: ["post", "submit", "approve", "round", "agent", "poll", "plan"],
+                   title: { ($0.model.showsLocalChanges || $0.model.showsPlan) ? "Send a Round…" : nil },
+                   isEnabled: { $0.model.showsPullChanges || $0.model.showsLocalChanges || $0.model.showsPlan }) { context in
+            if context.model.showsPlan {
+                context.model.openPlanRound()
+            } else if context.model.showsLocalChanges {
+                context.model.openRound()
+            } else {
+                context.model.openReview()
+            }
         },
     ]
 }

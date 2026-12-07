@@ -274,6 +274,8 @@ struct Driver: NSViewRepresentable {
                 return await notesStep(word, rest, in: window)
             case let word where word.hasPrefix("agent-") || word.hasPrefix("expect-agent"):
                 return await agentStep(word, rest)
+            case let word where word.hasPrefix("live-"):
+                return await liveStep(word, rest, in: window)
             case let word where word.hasPrefix("lists2-"):
                 return await lists2Step(word, rest)
             case let word where word.hasPrefix("lists-"):

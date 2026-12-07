@@ -28,13 +28,46 @@ pub enum Installed {
 pub struct CliState {
     pub command: Installed,
     pub skill: Installed,
+    /// Cross-agent skill copy in `~/.agents/skills/redpen/SKILL.md`.
+    pub agents_skill: Installed,
     /// `~/.local/bin/redpen`, written from the tilde.
     pub command_at: String,
     pub skill_at: String,
+    pub agents_skill_at: String,
+    /// Command to register Red Pen's MCP server in Claude Code.
+    pub mcp_command: String,
+    /// Generic JSON snippet for MCP clients (Cursor, Codex, Antigravity, etc.).
+    pub mcp_json: String,
 }
 
 fn skill_folder(home: &Path) -> PathBuf {
     home.join(".claude/skills/redpen")
+}
+
+fn agents_skill_folder(home: &Path) -> PathBuf {
+    home.join(".agents/skills/redpen")
+}
+
+/// The `claude mcp add` command for `binary`.
+pub fn mcp_claude_command(binary: &str) -> String {
+    if binary.contains(' ') {
+        format!("claude mcp add redpen -- \"{binary}\" mcp")
+    } else {
+        format!("claude mcp add redpen -- {binary} mcp")
+    }
+}
+
+/// The generic MCP client JSON snippet for `binary`.
+pub fn mcp_config_json(binary: &str) -> String {
+    serde_json::to_string_pretty(&serde_json::json!({
+        "mcpServers": {
+            "redpen": {
+                "command": binary,
+                "args": ["mcp"]
+            }
+        }
+    }))
+    .unwrap_or_default()
 }
 
 /// `path`, with the home folder written `~`, as it would be typed.
@@ -76,9 +109,11 @@ pub fn cli_state(binary: String, home: String) -> CliState {
         },
     };
     let skills = skill_folder(&home);
-    let skill = match std::fs::read_to_string(skills.join("SKILL.md")) {
+    let agents_skills = agents_skill_folder(&home);
+    let expected_skill = ask(&binary, &["skill"]);
+    let check_skill = |folder: &Path| match std::fs::read_to_string(folder.join("SKILL.md")) {
         Err(_) => Installed::No,
-        Ok(installed) => match ask(&binary, &["skill"]) {
+        Ok(installed) => match &expected_skill {
             Ok(text) if text.trim_end() == installed.trim_end() => Installed::Current,
             Ok(_) => Installed::Other {
                 what: "from another version of Red Pen".into(),
@@ -88,11 +123,17 @@ pub fn cli_state(binary: String, home: String) -> CliState {
             },
         },
     };
+    let skill = check_skill(&skills);
+    let agents_skill = check_skill(&agents_skills);
     CliState {
         command,
         skill,
+        agents_skill,
         command_at: tilde(&folder.join(cli::NAME), &home),
         skill_at: tilde(&skills.join("SKILL.md"), &home),
+        agents_skill_at: tilde(&agents_skills.join("SKILL.md"), &home),
+        mcp_command: mcp_claude_command(&binary),
+        mcp_json: mcp_config_json(&binary),
     }
 }
 
@@ -134,15 +175,22 @@ pub fn install_command(binary: String, home: String) -> Result<String, FfiError>
     Ok(said)
 }
 
-/// Installs `binary`'s skill where Claude Code finds it, in `home`, and says how it went.
+/// Installs `binary`'s skill where Claude Code (`~/.claude/skills/redpen`) and cross-agent tools
+/// (`~/.agents/skills/redpen`) find it, in `home`, and says how it went.
 #[uniffi::export]
 pub fn install_skill(binary: String, home: String) -> Result<String, FfiError> {
     let home = PathBuf::from(home);
     let folder = skill_folder(&home);
+    let agents_folder = agents_skill_folder(&home);
     let said = ask(
         &binary,
         &["skill", "install", &folder.display().to_string()],
     )?;
+    // Also sync to ~/.agents/skills/redpen so Codex, Antigravity, Cursor, and other agents pick it up automatically.
+    let _ = ask(
+        &binary,
+        &["skill", "install", &agents_folder.display().to_string()],
+    );
     // Only its first paragraph: the binary goes on to judge the PATH by the app's, which isn't a terminal's.
     let mut said = said
         .trim()

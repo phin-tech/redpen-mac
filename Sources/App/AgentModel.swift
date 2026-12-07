@@ -91,13 +91,14 @@ final class AgentModel {
 
     /// Red Pen's binary, which serves the agent its tools; without it nothing is started.
     let binary = AgentModel.redpenBinary
-    /// `REDPEN_BINARY` names one (`scripts/run` builds `../redpen`'s); otherwise the `redpen` command, or the installed
-    /// app's own.
+    /// `REDPEN_BINARY` names one (`scripts/run` builds `../redpen`'s); otherwise the bundled helper in this app,
+    /// the installed `redpen` command, or the GPUI app's own binary.
     static let redpenBinary: String? = {
         if let named = ProcessInfo.processInfo.environment["REDPEN_BINARY"] { return named.isEmpty ? nil : named }
         guard !Driver.isDriving else { return nil }
+        let bundled = Bundle.main.bundleURL.appending(path: "Contents/Helpers/redpen").path(percentEncoded: false)
         let home = FileManager.default.homeDirectoryForCurrentUser.path(percentEncoded: false)
-        return ["\(home).local/bin/redpen", "/Applications/Red Pen.app/Contents/MacOS/Red Pen"]
+        return [bundled, "\(home).local/bin/redpen", "/Applications/Red Pen.app/Contents/MacOS/Red Pen"]
             .first { FileManager.default.isExecutableFile(atPath: $0) }
     }()
     /// Settings › Agent and Apps, the specialists, the validators and the tour's threads (`AgentSetup.swift`,

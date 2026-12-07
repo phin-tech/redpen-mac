@@ -169,9 +169,12 @@ final class Around {
         self.engine = engine
     }
 
-    /// Red Pen's binary, as `REDPEN_BINARY` names it for the agent.
+    /// Red Pen's CLI/MCP binary: an override (drives), `REDPEN_BINARY`, or the helper bundled inside this app.
     var binary: String? {
-        binaryOverride ?? ProcessInfo.processInfo.environment["REDPEN_BINARY"].flatMap { $0.isEmpty ? nil : $0 }
+        if let binaryOverride { return binaryOverride }
+        if let env = ProcessInfo.processInfo.environment["REDPEN_BINARY"], !env.isEmpty { return env }
+        let bundled = Bundle.main.bundleURL.appending(path: "Contents/Helpers/redpen").path(percentEncoded: false)
+        return FileManager.default.isExecutableFile(atPath: bundled) ? bundled : nil
     }
 
     /// The home folder the command line is installed in: yours, or a scripted run's copy.
@@ -361,6 +364,14 @@ final class Around {
                 model.jumpToFile = path
             }
             lastSaid = "lines \(path):\(start.map(String.init) ?? "file")"
+        case .local(let folder):
+            bringForward()
+            model.open(folder: folder)
+            lastSaid = "local \(folder)"
+        case .plan(let id):
+            bringForward()
+            await model.openPlan(id: id)
+            lastSaid = "plan \(id)"
         case .nothing(let why):
             tell("Nothing to open: \(why).")
         }

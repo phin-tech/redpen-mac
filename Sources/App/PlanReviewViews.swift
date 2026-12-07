@@ -281,6 +281,7 @@ struct PlanDetailView: View {
             .disabled(model.live.activePlan == nil)
             CommandButton(id: "changes.review", model: model, title: "Send a Round", symbol: "paperplane")
                 .help("Send your notes and verdict to the agent (⌘Return)")
+            AgentInspectorToggle(model: model)
         }
         .sheet(isPresented: Bindable(model.live).composingRound) {
             PlanRoundSheet(model: model, live: model.live)

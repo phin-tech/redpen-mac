@@ -182,15 +182,19 @@ extension Destination {
     var isLocal: Bool {
         if case .local = self { true } else { false }
     }
+
+    var isPlan: Bool {
+        if case .plan = self { true } else { false }
+    }
 }
 
-/// Shows its content while a pull request is shown, and nothing in Local Changes or with none selected.
+/// Shows its content while a pull request is shown, and nothing in Local Changes, Plans, or with none selected.
 private struct PullToolbarItem<Content: View>: View {
     let model: AppModel
     @ViewBuilder let content: Content
 
     var body: some View {
-        if model.destination?.isLocal == true || model.pull == nil {
+        if model.destination?.isLocal == true || model.destination?.isPlan == true || model.pull == nil {
             EmptyView()
         } else {
             content
@@ -216,7 +220,7 @@ private struct TourInspectorToggle: View {
 }
 
 /// Toggles the Agent inspector panel from the toolbar, with a live working indicator when the agent is answering.
-private struct AgentInspectorToggle: View {
+struct AgentInspectorToggle: View {
     let model: AppModel
 
     var body: some View {

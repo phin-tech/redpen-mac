@@ -82,6 +82,10 @@ struct DetailColumn: View {
                 }
         } else if case .plan = model.destination {
             PlanDetailView(model: model)
+                .inspector(isPresented: Bindable(model.agent).shown) {
+                    AgentPanel(model: model).inspectorColumnWidth(min: 280, ideal: 340, max: 520)
+                        .environment(\.openURL, OpenURLAction { model.around.handle($0, in: model) })
+                }
         } else {
             Group {
                 if let pull = model.pull {
@@ -716,6 +720,7 @@ struct ChangesDetail: View {
             CommandButton(id: "changes.review", model: model, title: "Send a Round", symbol: "paperplane")
                 .disabled(inConflicts)
                 .help("Send your notes to the agent writing these changes (⌘Return)")
+            AgentInspectorToggle(model: model)
         }
         .sheet(isPresented: Bindable(model.rounds).composing) { RoundSheet(model: model, round: model.rounds) }
         // A clone stopped on a merge or a rebase shows its conflicts in place of its changes (`Conflicts.swift`).

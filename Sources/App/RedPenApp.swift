@@ -59,6 +59,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         CommandMenus.refreshBeforeKeys()
+        UpdateChecker.shared.start()
     }
 
     /// `redpen-native:` links (`AppAround.swift`).

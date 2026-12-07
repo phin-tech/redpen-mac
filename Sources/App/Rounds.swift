@@ -166,7 +166,9 @@ struct RoundSheet: View {
             Text(counted).font(.callout).foregroundStyle(.secondary)
             Spacer()
             if round.sent {
-                Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
+                Button("Done") { dismiss() }
+                    .buttonStyle(.borderedProminent)
+                    .keyboardShortcut(.defaultAction)
             } else {
                 Button("Cancel", role: .cancel) { dismiss() }
                     .keyboardShortcut(.cancelAction)
@@ -176,6 +178,7 @@ struct RoundSheet: View {
                 Button(round.sending ? "Sending…" : "Send Round") {
                     Task { await model.sendRound(summary: round.summary, verdict: round.verdict) }
                 }
+                .buttonStyle(.borderedProminent)
                 .keyboardShortcut(.defaultAction)
                 .disabled(round.sending || isRefused)
             }

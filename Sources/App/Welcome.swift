@@ -47,9 +47,11 @@ struct WelcomeView: View {
                 }
                 if step + 1 < Self.steps.count {
                     Button("Continue") { step += 1 }
+                        .buttonStyle(.borderedProminent)
                         .keyboardShortcut(.defaultAction)
                 } else {
                     Button("Done") { dismiss() }
+                        .buttonStyle(.borderedProminent)
                         .keyboardShortcut(.defaultAction)
                 }
             }

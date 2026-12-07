@@ -19,7 +19,7 @@ struct ConflictList: View {
                 }
             }
             .listStyle(.inset)
-            .safeAreaInset(edge: .bottom) {
+            .safeAreaInset(edge: .bottom, spacing: 0) {
                 ConflictsCount(decided: conflicts.decided, of: conflicts.items.count)
             }
             .navigationTitle(view.heading)
@@ -76,13 +76,20 @@ private struct ConflictsCount: View {
         HStack(spacing: 8) {
             ProgressView(value: Double(decided), total: Double(max(of, 1)))
                 .progressViewStyle(.linear)
-                .frame(maxWidth: 80)
-            Text("\(decided) of \(of) chosen").font(.callout).foregroundStyle(.secondary).monospacedDigit()
-            Spacer()
+                .frame(maxWidth: 72)
+            Text("\(decided) of \(of) chosen")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .monospacedDigit()
+                .lineLimit(1)
+                .fixedSize()
+            Spacer(minLength: 0)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
+        .frame(maxWidth: .infinity)
         .background(.bar)
+        .overlay(alignment: .top) { Divider() }
     }
 }
 

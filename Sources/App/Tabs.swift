@@ -98,13 +98,18 @@ struct TabStrip: View {
     var body: some View {
         let tabs = Tabs.kept
         if !tabs.isEmpty {
-            HStack(spacing: 4) {
-                ForEach(tabs, id: \.key) { tab in
-                    TabButton(tab: tab, shown: tab.key == model.selectedPull, model: model)
+            HStack(spacing: 2) {
+                ForEach(Array(tabs.enumerated()), id: \.element.key) { index, tab in
+                    let shown = tab.key == model.selectedPull
+                    let previousShown = index > 0 && tabs[index - 1].key == model.selectedPull
+                    if index > 0 && !shown && !previousShown {
+                        Divider().frame(height: 14)
+                    }
+                    TabButton(tab: tab, shown: shown, model: model)
                 }
             }
             .padding(.horizontal, 8)
-            .padding(.vertical, 5)
+            .padding(.vertical, 4)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(.bar)
             .overlay(alignment: .bottom) { Divider() }
@@ -136,7 +141,10 @@ private struct TabButton: View {
         .padding(.horizontal, 6)
         .padding(.vertical, 4)
         .frame(minWidth: 90, maxWidth: 220)
-        .background(shown ? AnyShapeStyle(.background) : AnyShapeStyle(.clear), in: RoundedRectangle(cornerRadius: 6))
+        .background(
+            shown ? AnyShapeStyle(.background) : (hovering ? AnyShapeStyle(Color.primary.opacity(0.06)) : AnyShapeStyle(.clear)),
+            in: RoundedRectangle(cornerRadius: 6)
+        )
         .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(shown ? AnyShapeStyle(.separator) : AnyShapeStyle(.clear)))
         .contentShape(Rectangle())
         .onTapGesture { Tabs.go(to: tab, model) }

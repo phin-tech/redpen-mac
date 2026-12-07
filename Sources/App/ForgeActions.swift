@@ -226,6 +226,7 @@ struct ForgeSheet: View {
                 TextField(ask.button, text: $model.forge.text, prompt: Text(ask.prompt))
                     .textFieldStyle(.roundedBorder)
                     .labelsHidden()
+                    .onSubmit { Task { await model.sendAsked() } }
             }
             if [.addLabels, .removeLabels].contains(ask) {
                 let labels = pull.labels.map(\.name)
@@ -240,6 +241,7 @@ struct ForgeSheet: View {
                 Button("Cancel", role: .cancel) { model.cancelForge() }
                     .keyboardShortcut(.cancelAction)
                 Button(model.forge.busy ? "Sending…" : ask.button) { Task { await model.sendAsked() } }
+                    .buttonStyle(.borderedProminent)
                     .keyboardShortcut(.defaultAction)
                     .disabled(model.forge.busy
                         || (ask.needsWords && model.forge.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))

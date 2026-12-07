@@ -151,7 +151,23 @@ extension AppModel {
         let root = note.replyTo ?? note.id
         let thread = changes?.notes.filter { $0.id == root || $0.replyTo == root } ?? []
         guard thread.contains(where: { $0.by != "you" }) else { return }
-        agent.send("Replying to note #\(root) on \(note.path):\(note.line): \(body)", topic: pull.agentTopic)
+        let topic = pull.agentTopic
+        let subjectKey = changes?.subject.key
+        agent.send(
+            "Replying to note #\(root) on \(note.path):\(note.line): \(body)\n\n"
+                + "(Answer inline on this note thread using the `note` tool with `reply_to: \(root)`.)",
+            topic: topic
+        )
+        // Watch the agent's turn and refresh the diff's notes automatically as it works and when it finishes,
+        // so its reply appears inline right away.
+        Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(2))
+                guard let self, self.changes?.subject.key == subjectKey else { break }
+                await self.reloadMarks()
+                if !self.agent.isBusy(for: topic) { break }
+            }
+        }
     }
 
     /// Puts `body` and `ink` in place of `note`'s words and ink. Undo puts back what it said.

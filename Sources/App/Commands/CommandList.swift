@@ -24,6 +24,10 @@ enum AppCommands {
     // MARK: The app menu, File and Edit
 
     static let app: [AppCommand] = [
+        AppCommand(id: "app.check-updates", name: "Check for Updates…", place: MenuPlace(spot: .app),
+                   keywords: ["sparkle", "upgrade", "version"]) { _ in
+            UpdateChecker.shared.checkForUpdates()
+        },
         AppCommand(id: "app.add-account", name: "Add Account…", place: MenuPlace(spot: .app),
                    keywords: ["github", "forgejo", "gitea", "token", "settings"]) { context in
             context.model.preferences.pane = .accounts
@@ -82,7 +86,7 @@ enum AppCommands {
         // The toolbar's Tour toggle, with the inspector's own key on the Mac.
         AppCommand(id: "changes.tour", name: "Show or Hide the Tour", place: MenuPlace(spot: .view),
                    key: CommandKey("i", [.command, .option]), keywords: ["inspector", "diagram"], windowBound: true,
-                   isEnabled: { if case .local = $0.model.destination { true } else { false } }) { context in
+                   isEnabled: { $0.model.showsLocalChanges || $0.model.showsPullChanges }) { context in
             context.model.showsTour.toggle()
         },
         AppCommand(id: "diff.next-change", name: "Next Change", place: MenuPlace(spot: .view, section: 1),

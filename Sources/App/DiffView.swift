@@ -740,14 +740,17 @@ enum NoteAction {
 
     func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat {
         switch rows[row] {
-        case .file: Metrics.file
-        case .line, .pair: Metrics.line
-        case .fold: Metrics.fold
-        case .note(let note): NoteCell.height(of: note, width: noteWidth)
-        case .comment(let comment): NoteCell.height(of: comment, width: noteWidth)
-        case .stop(let stop): NoteCell.height(of: stop, width: noteWidth)
-        case .house(let file): NoteCell.height(of: file, width: noteWidth)
-        case .composer: Metrics.composer + (composerDraft?.suggesting == true ? Metrics.suggestion : 0)
+        case .file: return Metrics.file
+        case .line, .pair: return Metrics.line
+        case .fold: return Metrics.fold
+        case .note(let note):
+            return NoteCell.height(of: note, width: noteWidth, position: threadPosition(at: row))
+        case .comment(let comment):
+            let pos = threadPosition(at: row)
+            return NoteCell.height(of: comment, width: noteWidth, position: pos, hasActions: pos == .bottom || pos == .standalone)
+        case .stop(let stop): return NoteCell.height(of: stop, width: noteWidth)
+        case .house(let file): return NoteCell.height(of: file, width: noteWidth)
+        case .composer: return Metrics.composer + (composerDraft?.suggesting == true ? Metrics.suggestion : 0)
         }
     }
 
@@ -784,9 +787,17 @@ enum NoteAction {
             cell.count = lines.count
             return cell
         case .note(let note):
-            return card(NoteCell(note: note), oldSide: note.oldSide)
+            let pos = threadPosition(at: row)
+            let actions = noteActions(for: note, position: pos)
+            return card(NoteCell(note: note, actions: actions, position: pos), oldSide: note.oldSide)
         case .comment(let comment):
-            return card(NoteCell(comment: comment), oldSide: comment.oldSide)
+            let pos = threadPosition(at: row)
+            let actions = pos == .bottom || pos == .standalone
+                ? [NoteCell.CardAction(title: "Answer", symbol: "arrowshape.turn.up.left") { [weak self] in
+                    self?.compose(.answer(comment))
+                }]
+                : []
+            return card(NoteCell(comment: comment, actions: actions, position: pos), oldSide: comment.oldSide)
         case .stop(let stop):
             return card(NoteCell(stop: stop), oldSide: stop.oldSide)
         case .house(let file):
@@ -823,6 +834,70 @@ enum NoteAction {
         guard look.split, !oldSide else { return cardLeft(oldSide: oldSide) }
         let room = scrollView.contentSize.width - Metrics.composerWidth
         return max(Metrics.splitGutter, min(cardLeft(oldSide: false), room))
+    }
+
+    /// Where `row` sits inside a contiguous inline thread (root + replies, or Forge comment + answers),
+    /// so `NoteCell` stitches them into one continuous card with hairline dividers.
+    private func threadPosition(at row: Int) -> NoteCell.ThreadPosition {
+        guard let current = threadRoot(at: row) else { return .standalone }
+        let sameAbove = row > 0 && threadRoot(at: row - 1) == current
+        let sameBelow = row + 1 < rows.count && threadRoot(at: row + 1) == current
+        switch (sameAbove, sameBelow) {
+        case (false, false): return .standalone
+        case (false, true): return .top
+        case (true, true): return .middle
+        case (true, false): return .bottom
+        }
+    }
+
+    private func threadRoot(at row: Int) -> String? {
+        guard rows.indices.contains(row) else { return nil }
+        switch rows[row] {
+        case .note(let note):
+            if let answers = note.answers { return "c-\(answers)" }
+            return "n-\(note.replyTo ?? note.id)"
+        case .comment(let comment):
+            return "c-\(comment.root ?? comment.id)"
+        default:
+            return nil
+        }
+    }
+
+    private func noteActions(for note: DiffNote, position: NoteCell.ThreadPosition) -> [NoteCell.CardAction] {
+        let isReply = note.replyTo != nil
+        let isLastInThread = position == .standalone || position == .bottom
+        var list: [NoteCell.CardAction] = []
+        if !isReply || isLastInThread {
+            list.append(NoteCell.CardAction(title: "Reply", symbol: "arrowshape.turn.up.left") { [weak self] in
+                self?.compose(.reply(note))
+            })
+        }
+        list.append(NoteCell.CardAction(
+            title: note.resolved ? "Reopen" : "Resolve",
+            symbol: note.resolved ? "arrow.uturn.backward" : "checkmark.circle",
+            highlighted: note.resolved
+        ) { [weak self] in
+            self?.act(.resolve, note)
+        })
+        if note.answers != nil && !note.posted {
+            list.append(NoteCell.CardAction(title: "Post Reply", symbol: "paperplane", highlighted: true) { [weak self] in
+                self?.act(.promote, note)
+            })
+        } else if note.kind != .house && !note.posted && !isReply {
+            let title = note.local
+                ? (note.promoted ? "In Round" : "Add to Round")
+                : (note.promoted ? "In Review" : "Add to Review")
+            list.append(NoteCell.CardAction(title: title, symbol: note.promoted ? "checkmark.circle.fill" : "plus.circle",
+                                            highlighted: note.promoted) { [weak self] in
+                self?.act(.promote, note)
+            })
+        }
+        if !note.posted {
+            list.append(NoteCell.CardAction(title: "Edit", symbol: "pencil") { [weak self] in
+                self?.compose(.edit(note))
+            })
+        }
+        return list
     }
 
     /// A card under a line, as wide as there's room for, under its side when side by side.
@@ -1171,13 +1246,21 @@ final class FileCell: NSView {
         // Centred in the row, whose height follows the text size.
         let top = ((bounds.height - path.size().height) / 2).rounded()
         path.draw(at: NSPoint(x: 14, y: top))
-        let counts = NSMutableAttributedString(string: "+\(file.added)  ", attributes: [
-            .font: Metrics.font, .foregroundColor: NSColor.systemGreen,
-        ])
-        counts.append(NSAttributedString(string: "−\(file.removed)", attributes: [
-            .font: Metrics.font, .foregroundColor: NSColor.systemRed,
-        ]))
-        counts.draw(at: NSPoint(x: 26 + path.size().width, y: top + 1))
+        let counts = NSMutableAttributedString()
+        if file.added > 0 {
+            counts.append(NSAttributedString(string: "+\(file.added)", attributes: [
+                .font: Metrics.font, .foregroundColor: NSColor.systemGreen,
+            ]))
+        }
+        if file.removed > 0 {
+            if counts.length > 0 { counts.append(NSAttributedString(string: "  ", attributes: [.font: Metrics.font])) }
+            counts.append(NSAttributedString(string: "−\(file.removed)", attributes: [
+                .font: Metrics.font, .foregroundColor: NSColor.systemRed,
+            ]))
+        }
+        if counts.length > 0 {
+            counts.draw(at: NSPoint(x: 26 + path.size().width, y: top + 1))
+        }
         if viewed {
             let mark = NSAttributedString(string: "✓ Viewed", attributes: [
                 .font: NSFont.systemFont(ofSize: (11 * Metrics.scale).rounded(), weight: .medium),
@@ -1193,8 +1276,26 @@ final class FileCell: NSView {
 /// answers, and a suggested change shows as the lines going and the lines coming.
 final class NoteCell: NSView {
     private static let padding: CGFloat = 10
+    private static let actionBarHeight: CGFloat = 26
     /// How far a reply is set in under what it answers.
     static let replyIndent: CGFloat = 28
+
+    enum ThreadPosition {
+        case standalone, top, middle, bottom
+
+        var topMargin: CGFloat { (self == .middle || self == .bottom) ? 0 : 5 }
+        var bottomMargin: CGFloat { (self == .top || self == .middle) ? 0 : 5 }
+        var roundTop: Bool { self == .standalone || self == .top }
+        var roundBottom: Bool { self == .standalone || self == .bottom }
+        var joinsAbove: Bool { self == .middle || self == .bottom }
+    }
+
+    struct CardAction {
+        let title: String
+        let symbol: String
+        var highlighted = false
+        let run: () -> Void
+    }
 
     /// The heading, the words, and the colour; tags such as In Review follow the heading.
     struct Look {
@@ -1255,15 +1356,19 @@ final class NoteCell: NSView {
         visible > 0 ? max(240, min(Metrics.noteWidth, visible - Metrics.gutter - 16)) : Metrics.noteWidth
     }
 
-    private static func height(of look: Look, width: CGFloat) -> CGFloat {
+    private static func height(
+        of look: Look, width: CGFloat, hasActions: Bool = false, position: ThreadPosition = .standalone
+    ) -> CGFloat {
         let bounds = words(of: look).boundingRect(
             with: NSSize(width: width - look.indent - 2 * padding - 6, height: .greatestFiniteMagnitude),
             options: [.usesLineFragmentOrigin, .usesFontLeading])
-        return ceil(bounds.height) + 2 * padding + 10
+        return ceil(bounds.height) + 2 * padding + position.topMargin + position.bottomMargin
+            + (hasActions ? actionBarHeight : 0)
     }
 
     static func look(of note: DiffNote) -> Look {
-        var tags = [note.by]
+        let isReply = note.replyTo != nil
+        var tags: [String] = isReply ? ["reply"] : [note.by]
         if note.answers != nil {
             tags.append(note.posted ? "Posted" : "Draft, not on the Forge")
         } else if note.posted {
@@ -1275,18 +1380,30 @@ final class NoteCell: NSView {
         if note.suggestion != nil { tags.append("Suggests a change") }
         if note.edited { tags.append("Edited") }
         if note.resolved { tags.append("Resolved") }
-        let heading = note.answers != nil ? "ANSWER" : note.replyTo != nil ? "REPLY" : note.kind.title.uppercased()
+        let heading: String
+        let color: NSColor
+        if note.answers != nil {
+            heading = "ANSWER"
+            color = .systemPurple
+        } else if isReply {
+            // Give replies distinct author colors so back-and-forth threads scan at a glance.
+            heading = note.by == "you" ? "YOU" : note.by.uppercased()
+            color = note.by == "you" ? .controlAccentColor : .systemPurple
+        } else {
+            heading = note.kind.title.uppercased()
+            color = note.kind.color
+        }
         return Look(heading: heading, tags: tags, body: note.body,
-                    color: note.answers != nil ? .systemPurple : note.kind.color, faded: note.resolved,
-                    indent: note.replyTo != nil || note.answers != nil ? replyIndent : 0,
+                    color: color, faded: note.resolved,
+                    indent: 0,
                     change: note.suggestion.map { (note.code, $0) })
     }
 
     static func look(of comment: ForgeComment) -> Look {
-        // A comment answering another in its thread is set in under the first.
         let answering = comment.root != nil && comment.root != comment.id
-        return Look(heading: comment.author, tags: ["on the Forge"], body: comment.body, color: .systemPurple,
-                    faded: comment.bot, indent: answering ? replyIndent : 0)
+        return Look(heading: comment.author, tags: [answering ? "reply on the Forge" : "on the Forge"],
+                    body: comment.body, color: answering ? .systemTeal : .systemPurple,
+                    faded: comment.bot, indent: 0)
     }
 
     static func look(of file: HouseFile) -> Look {
@@ -1294,9 +1411,13 @@ final class NoteCell: NSView {
              color: NoteInk.house.color, faded: false)
     }
 
-    static func height(of note: DiffNote, width: CGFloat) -> CGFloat { height(of: look(of: note), width: width) }
-    static func height(of comment: ForgeComment, width: CGFloat) -> CGFloat {
-        height(of: look(of: comment), width: width)
+    static func height(of note: DiffNote, width: CGFloat, position: ThreadPosition = .standalone) -> CGFloat {
+        height(of: look(of: note), width: width, hasActions: true, position: position)
+    }
+    static func height(
+        of comment: ForgeComment, width: CGFloat, position: ThreadPosition = .standalone, hasActions: Bool = true
+    ) -> CGFloat {
+        height(of: look(of: comment), width: width, hasActions: hasActions, position: position)
     }
     static func height(of file: HouseFile, width: CGFloat) -> CGFloat { height(of: look(of: file), width: width) }
 
@@ -1308,13 +1429,16 @@ final class NoteCell: NSView {
     static func height(of stop: PinnedStop, width: CGFloat) -> CGFloat { height(of: look(of: stop), width: width) }
 
     private let look: Look
+    private let actions: [CardAction]
+    private let position: ThreadPosition
+    private var actionBar: NSStackView?
     /// Where the card starts, and its width; with none, past the gutter, as wide as there's room for.
     var left = Metrics.gutter
     var cardWidth: CGFloat?
     override var isFlipped: Bool { true }
 
-    convenience init(note: DiffNote) {
-        self.init(look: Self.look(of: note))
+    convenience init(note: DiffNote, actions: [CardAction] = [], position: ThreadPosition = .standalone) {
+        self.init(look: Self.look(of: note), actions: actions, position: position)
         let what = note.answers != nil ? "Answer" : note.replyTo != nil ? "Reply" : note.kind.title
         setAccessibilityLabel("\(what) by \(note.by)\(note.resolved ? ", resolved" : ""): \(note.body)")
     }
@@ -1324,8 +1448,8 @@ final class NoteCell: NSView {
         setAccessibilityLabel("Tour stop \(stop.number), \(stop.title): \(stop.body)")
     }
 
-    convenience init(comment: ForgeComment) {
-        self.init(look: Self.look(of: comment))
+    convenience init(comment: ForgeComment, actions: [CardAction] = [], position: ThreadPosition = .standalone) {
+        self.init(look: Self.look(of: comment), actions: actions, position: position)
         setAccessibilityLabel("Review comment by \(comment.author): \(comment.body)")
     }
 
@@ -1334,32 +1458,111 @@ final class NoteCell: NSView {
         setAccessibilityLabel("House note from \(file.file): \(file.body)")
     }
 
-    private init(look: Look) {
+    private init(look: Look, actions: [CardAction] = [], position: ThreadPosition = .standalone) {
         self.look = look
+        self.actions = actions
+        self.position = position
         super.init(frame: .zero)
         alphaValue = look.faded ? 0.55 : 1
+        if !actions.isEmpty {
+            let stack = NSStackView()
+            stack.orientation = .horizontal
+            stack.alignment = .centerY
+            stack.spacing = 6
+            for (index, action) in actions.enumerated() {
+                let button = CardPillButton(title: action.title, symbol: action.symbol, highlighted: action.highlighted)
+                button.tag = index
+                button.target = self
+                button.action = #selector(pillClicked(_:))
+                stack.addArrangedSubview(button)
+            }
+            addSubview(stack)
+            actionBar = stack
+        }
+    }
+
+    @objc private func pillClicked(_ sender: NSButton) {
+        guard actions.indices.contains(sender.tag) else { return }
+        actions[sender.tag].run()
+    }
+
+    private var cardRect: NSRect {
+        let width = (cardWidth ?? Self.width(in: bounds.width)) - look.indent
+        let top = position.topMargin
+        let bottom = position.bottomMargin
+        return NSRect(x: left + look.indent, y: top, width: width, height: max(0, bounds.height - top - bottom))
+    }
+
+    override func layout() {
+        super.layout()
+        guard let bar = actionBar else { return }
+        let card = cardRect
+        bar.frame = NSRect(
+            x: card.minX + Self.padding + 3,
+            y: card.maxY - Self.actionBarHeight - 2,
+            width: max(0, card.width - 2 * Self.padding - 3),
+            height: Self.actionBarHeight - 4
+        )
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not made from a nib") }
 
+    /// Rounded-rect path that rounds only the outer corners of a stitched thread card.
+    private static func cardPath(in rect: NSRect, roundTop: Bool, roundBottom: Bool, radius: CGFloat = 8) -> NSBezierPath {
+        if roundTop && roundBottom { return NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius) }
+        let path = NSBezierPath()
+        let tr = roundTop ? radius : 0
+        let br = roundBottom ? radius : 0
+        path.move(to: NSPoint(x: rect.minX + tr, y: rect.minY))
+        path.line(to: NSPoint(x: rect.maxX - tr, y: rect.minY))
+        if tr > 0 {
+            path.appendArc(withCenter: NSPoint(x: rect.maxX - tr, y: rect.minY + tr), radius: tr, startAngle: 270, endAngle: 0, clockwise: false)
+        }
+        path.line(to: NSPoint(x: rect.maxX, y: rect.maxY - br))
+        if br > 0 {
+            path.appendArc(withCenter: NSPoint(x: rect.maxX - br, y: rect.maxY - br), radius: br, startAngle: 0, endAngle: 90, clockwise: false)
+        }
+        path.line(to: NSPoint(x: rect.minX + br, y: rect.maxY))
+        if br > 0 {
+            path.appendArc(withCenter: NSPoint(x: rect.minX + br, y: rect.maxY - br), radius: br, startAngle: 90, endAngle: 180, clockwise: false)
+        }
+        path.line(to: NSPoint(x: rect.minX, y: rect.minY + tr))
+        if tr > 0 {
+            path.appendArc(withCenter: NSPoint(x: rect.minX + tr, y: rect.minY + tr), radius: tr, startAngle: 180, endAngle: 270, clockwise: false)
+        }
+        path.close()
+        return path
+    }
+
     override func draw(_ dirtyRect: NSRect) {
-        let width = (cardWidth ?? Self.width(in: bounds.width)) - look.indent
-        let card = NSRect(x: left + look.indent, y: 5, width: width, height: bounds.height - 10)
-        let shape = NSBezierPath(roundedRect: card, xRadius: 8, yRadius: 8)
+        let card = cardRect
+        let shape = Self.cardPath(in: card, roundTop: position.roundTop, roundBottom: position.roundBottom)
         NSColor.controlBackgroundColor.setFill()
         shape.fill()
-        look.color.withAlphaComponent(0.07).setFill()
+        look.color.withAlphaComponent(0.08).setFill()
         shape.fill()
         NSGraphicsContext.saveGraphicsState()
         shape.addClip()
         look.color.setFill()
         NSRect(x: card.minX, y: card.minY, width: 4, height: card.height).fill()
         NSGraphicsContext.restoreGraphicsState()
-        look.color.withAlphaComponent(0.5).setStroke()
+        look.color.withAlphaComponent(0.45).setStroke()
         shape.stroke()
+        if position.joinsAbove {
+            NSColor.separatorColor.setFill()
+            NSRect(x: card.minX + 4, y: card.minY, width: max(0, card.width - 4), height: 1).fill()
+        }
+        // Match `height(of:width:)`'s exact text width so the last word never clips at the right edge.
+        var textRect = NSRect(
+            x: card.minX + Self.padding + 3,
+            y: card.minY + Self.padding,
+            width: max(0, card.width - 2 * Self.padding - 6),
+            height: max(0, card.height - 2 * Self.padding - (actions.isEmpty ? 0 : Self.actionBarHeight))
+        )
+        if textRect.height < 0 { textRect.size.height = 0 }
         Self.words(of: look).draw(
-            with: card.insetBy(dx: Self.padding, dy: Self.padding).offsetBy(dx: 3, dy: 0),
+            with: textRect,
             options: [.usesLineFragmentOrigin, .usesFontLeading])
     }
 }
@@ -1454,6 +1657,72 @@ struct Composer: View {
         .onChange(of: draft.suggesting) { _, suggesting in
             if suggesting && draft.ink == .house { draft.ink = .consider }
             resized()
+        }
+    }
+}
+
+/// Compact pill button drawn inside `NoteCell`'s action bar (Reply, Resolve, Add to Review, Edit, Answer).
+private final class CardPillButton: NSButton {
+    private let highlightedStyle: Bool
+    private var hovered = false
+
+    init(title: String, symbol: String, highlighted: Bool) {
+        self.highlightedStyle = highlighted
+        super.init(frame: .zero)
+        self.title = title
+        let config = NSImage.SymbolConfiguration(pointSize: 10, weight: .medium)
+        self.image = NSImage(systemSymbolName: symbol, accessibilityDescription: title)?.withSymbolConfiguration(config)
+        self.imagePosition = .imageLeading
+        self.isBordered = false
+        self.font = .systemFont(ofSize: 11, weight: .medium)
+        self.contentTintColor = highlighted ? .controlAccentColor : .secondaryLabelColor
+        self.wantsLayer = true
+        self.layer?.cornerRadius = 10
+        self.layer?.borderWidth = 0.5
+        updateLook()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not made from a nib") }
+
+    override var intrinsicContentSize: NSSize {
+        let base = super.intrinsicContentSize
+        return NSSize(width: base.width + 14, height: 20)
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeInKeyWindow], owner: self))
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        hovered = true
+        updateLook()
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        hovered = false
+        updateLook()
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        updateLook()
+    }
+
+    private func updateLook() {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            let fill: NSColor = if highlightedStyle {
+                NSColor.controlAccentColor.withAlphaComponent(hovered ? 0.22 : 0.14)
+            } else {
+                NSColor.labelColor.withAlphaComponent(hovered ? 0.10 : 0.055)
+            }
+            let border: NSColor = highlightedStyle
+                ? NSColor.controlAccentColor.withAlphaComponent(0.32)
+                : NSColor.separatorColor
+            layer?.backgroundColor = fill.cgColor
+            layer?.borderColor = border.cgColor
         }
     }
 }

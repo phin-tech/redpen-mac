@@ -236,6 +236,19 @@ struct GeneralPane: View {
             ShellSettingsSection()
             HotkeySection(around: model.around)
             CommandLineSection(around: model.around)
+            Section("Updates") {
+                Toggle("Check for updates automatically", isOn: Binding(
+                    get: { UpdateChecker.shared.automaticChecks },
+                    set: { UpdateChecker.shared.automaticChecks = $0 }
+                ))
+                LabeledContent("Current version") {
+                    HStack(spacing: 8) {
+                        Text(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.0")
+                            .foregroundStyle(.secondary)
+                        Button("Check Now…") { UpdateChecker.shared.checkForUpdates() }
+                    }
+                }
+            }
             ErrorFooter(preferences: preferences)
         }
         .formStyle(.grouped)

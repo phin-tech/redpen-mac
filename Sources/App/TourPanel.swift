@@ -28,9 +28,19 @@ struct TourPanel: View {
                                 .selectionDisabled()
                         }
                         ForEach(tour.watchOut, id: \.self) { warning in
-                            Label(warning, systemImage: "exclamationmark.triangle")
-                                .foregroundStyle(.orange)
-                                .selectionDisabled()
+                            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                                Image(systemName: "exclamationmark.triangle.fill")
+                                    .symbolRenderingMode(.monochrome)
+                                    .foregroundStyle(Color.orange)
+                                Text(markdown(warning))
+                                    .font(.callout)
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 8)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(Color.orange.opacity(0.10), in: .rect(cornerRadius: 6))
+                            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.orange.opacity(0.25)))
+                            .selectionDisabled()
                         }
                     }
                     ForEach(chapters(of: tour), id: \.title) { chapter in
@@ -53,6 +63,26 @@ struct TourPanel: View {
                 }
                 .task(id: tour.id) { await threads?.thread.read(tour.id) }
             }
+        } else if let threads, threads.isGenerating {
+            VStack(spacing: 12) {
+                ProgressView()
+                    .controlSize(.regular)
+                Text("Generating Tour…")
+                    .font(.headline)
+                Text(threads.liveStatus ?? "\(threads.agentName) is reading the changes and building a tour.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 20)
+                HStack(spacing: 8) {
+                    Button("Show Agent") { threads.showAgent() }
+                        .controlSize(.small)
+                    Button("Stop") { threads.stopGenerating() }
+                        .controlSize(.small)
+                        .tint(.red)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             ContentUnavailableView {
                 Label("No Tour", systemImage: "map")
@@ -61,6 +91,7 @@ struct TourPanel: View {
             } actions: {
                 if let threads, threads.canAsk {
                     Button("Ask for a Tour") { threads.askForTour() }
+                        .buttonStyle(.borderedProminent)
                 }
             }
         }
@@ -107,8 +138,14 @@ struct StopRow: View {
                 Text(location).font(.caption.monospaced()).foregroundStyle(.secondary)
                 Text(markdown(stop.body)).font(.callout).foregroundStyle(.secondary).lineLimit(4)
                 if let warning = stop.watchOut {
-                    Label(warning, systemImage: "exclamationmark.triangle")
-                        .font(.callout).foregroundStyle(.orange)
+                    HStack(alignment: .firstTextBaseline, spacing: 5) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .symbolRenderingMode(.monochrome)
+                            .foregroundStyle(Color.orange)
+                        Text(markdown(warning))
+                            .foregroundStyle(Color.orange)
+                    }
+                    .font(.callout)
                 }
             }
         }
@@ -127,33 +164,197 @@ private func markdown(_ text: String) -> AttributedString {
 }
 
 /// A tour's diagram, laid out and drawn by Dottie in its hand-drawn style. A box that names a stop goes to it.
+/// Supports inline zoom (pinch or −/+), and expanding into a full-size zoomable sheet.
 struct DiagramView: View {
     let diagram: TourDiagram
     let go: (Int) -> Void
     @Environment(\.colorScheme) private var colorScheme
+    @State private var zoom: CGFloat = 1
+    @State private var pinchBase: CGFloat?
+    @State private var expanded = false
+
+    private static let minZoom: CGFloat = 1
+    private static let maxZoom: CGFloat = 3
 
     var body: some View {
         let drawing = DiagramDrawing(diagram)
-        VStack(alignment: .leading, spacing: 4) {
-            GeometryReader { geometry in
-                Canvas { context, size in
-                    context.withCGContext { cg in
-                        drawing.draw(in: cg, size: size, dark: colorScheme == .dark)
+        VStack(alignment: .leading, spacing: 6) {
+            ZStack(alignment: .topTrailing) {
+                GeometryReader { outer in
+                    let fitWidth = max(outer.size.width, 1)
+                    let fitHeight = fitWidth / drawing.aspect
+                    let canvasWidth = fitWidth * zoom
+                    let canvasHeight = fitHeight * zoom
+                    ScrollView([.horizontal, .vertical], showsIndicators: zoom > 1.01) {
+                        DiagramCanvas(drawing: drawing, size: CGSize(width: canvasWidth, height: canvasHeight),
+                                      dark: colorScheme == .dark, go: go)
+                    }
+                    .frame(width: fitWidth, height: min(max(fitHeight, 90), zoom > 1.01 ? 260 : fitHeight))
+                }
+                .frame(minHeight: 90)
+                .aspectRatio(zoom > 1.01 ? nil : drawing.aspect, contentMode: .fit)
+                .frame(height: zoom > 1.01 ? 240 : nil)
+                .gesture(
+                    MagnifyGesture()
+                        .onChanged { value in
+                            let base = pinchBase ?? zoom
+                            pinchBase = base
+                            zoom = min(max(base * value.magnification, Self.minZoom), Self.maxZoom)
+                        }
+                        .onEnded { _ in pinchBase = nil }
+                )
+
+                HStack(spacing: 2) {
+                    diagramButton("minus", help: "Zoom Out") {
+                        withAnimation(.easeOut(duration: 0.14)) { zoom = max(Self.minZoom, zoom - 0.5) }
+                    }
+                    .disabled(zoom <= Self.minZoom + 0.01)
+                    if zoom > 1.01 {
+                        Button {
+                            withAnimation(.easeOut(duration: 0.14)) { zoom = 1 }
+                        } label: {
+                            Text("\(Int((zoom * 100).rounded()))%")
+                                .font(.caption2.monospacedDigit().weight(.medium))
+                                .foregroundStyle(.secondary)
+                                .padding(.horizontal, 4)
+                        }
+                        .buttonStyle(.plain)
+                        .help("Reset Zoom")
+                    }
+                    diagramButton("plus", help: "Zoom In") {
+                        withAnimation(.easeOut(duration: 0.14)) { zoom = min(Self.maxZoom, zoom + 0.5) }
+                    }
+                    .disabled(zoom >= Self.maxZoom - 0.01)
+                    Divider().frame(height: 11).padding(.horizontal, 2)
+                    diagramButton("arrow.up.left.and.arrow.down.right", help: "Expand Diagram") {
+                        expanded = true
                     }
                 }
-                .contentShape(Rectangle())
-                .onTapGesture { point in
-                    if let stop = drawing.stop(at: point, size: geometry.size) { go(stop) }
-                }
+                .padding(.horizontal, 5)
+                .padding(.vertical, 3)
+                .background(.ultraThinMaterial, in: Capsule())
+                .overlay(Capsule().strokeBorder(.separator, lineWidth: 0.5))
+                .padding(6)
             }
-            .aspectRatio(drawing.aspect, contentMode: .fit)
+            .padding(6)
+            .background(Color(nsColor: .controlBackgroundColor), in: .rect(cornerRadius: 8))
+            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.separator))
+
             if let caption = diagram.caption {
                 Text(caption).font(.caption).foregroundStyle(.secondary)
             }
         }
         .padding(.vertical, 4)
+        .sheet(isPresented: $expanded) {
+            DiagramZoomSheet(diagram: diagram, drawing: drawing) { stop in
+                expanded = false
+                go(stop)
+            }
+        }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(diagram.caption ?? "Diagram of the changes")
+    }
+
+    private func diagramButton(_ symbol: String, help: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(.secondary)
+                .frame(width: 18, height: 18)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(help)
+    }
+}
+
+private struct DiagramCanvas: View {
+    let drawing: DiagramDrawing
+    let size: CGSize
+    let dark: Bool
+    let go: (Int) -> Void
+
+    var body: some View {
+        Canvas { context, canvasSize in
+            context.withCGContext { cg in
+                drawing.draw(in: cg, size: canvasSize, dark: dark)
+            }
+        }
+        .frame(width: size.width, height: size.height)
+        .contentShape(Rectangle())
+        .onTapGesture { point in
+            if let stop = drawing.stop(at: point, size: size) { go(stop) }
+        }
+    }
+}
+
+/// Full-size zoomable & pannable diagram sheet; clicking any stop jumps straight to it in the tour and diff.
+private struct DiagramZoomSheet: View {
+    let diagram: TourDiagram
+    let drawing: DiagramDrawing
+    let go: (Int) -> Void
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.dismiss) private var dismiss
+    @State private var zoom: CGFloat = 1
+    @State private var pinchBase: CGFloat?
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                Label("Tour Diagram", systemImage: "map")
+                    .font(.headline)
+                if let caption = diagram.caption {
+                    Text(caption).font(.callout).foregroundStyle(.secondary).lineLimit(1)
+                }
+                Spacer(minLength: 8)
+                HStack(spacing: 4) {
+                    Button { zoom = max(0.5, zoom - 0.25) } label: { Image(systemName: "minus") }
+                        .help("Zoom Out")
+                        .keyboardShortcut("-", modifiers: .command)
+                    Button("\(Int((zoom * 100).rounded()))%") { zoom = 1 }
+                        .monospacedDigit()
+                        .help("Fit to Window")
+                        .keyboardShortcut("0", modifiers: .command)
+                    Button { zoom = min(3.0, zoom + 0.25) } label: { Image(systemName: "plus") }
+                        .help("Zoom In")
+                        .keyboardShortcut("=", modifiers: .command)
+                }
+                .controlSize(.small)
+                Button("Done") { dismiss() }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+                    .keyboardShortcut(.cancelAction)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .background(.bar)
+            Divider()
+            GeometryReader { geo in
+                let pad: CGFloat = 24
+                let availW = max(geo.size.width - pad * 2, 1)
+                let availH = max(geo.size.height - pad * 2, 1)
+                let fitScale = min(availW / drawing.naturalSize.width, availH / drawing.naturalSize.height)
+                let w = drawing.naturalSize.width * fitScale * zoom
+                let h = drawing.naturalSize.height * fitScale * zoom
+                ScrollView([.horizontal, .vertical]) {
+                    DiagramCanvas(drawing: drawing, size: CGSize(width: w, height: h),
+                                  dark: colorScheme == .dark, go: go)
+                        .padding(pad)
+                        .frame(minWidth: geo.size.width, minHeight: geo.size.height)
+                }
+                .gesture(
+                    MagnifyGesture()
+                        .onChanged { value in
+                            let base = pinchBase ?? zoom
+                            pinchBase = base
+                            zoom = min(max(base * value.magnification, 0.5), 3.0)
+                        }
+                        .onEnded { _ in pinchBase = nil }
+                )
+            }
+            .background(Color(nsColor: .textBackgroundColor))
+        }
+        .frame(minWidth: 720, idealWidth: 920, minHeight: 460, idealHeight: 580)
     }
 }
 
@@ -184,6 +385,7 @@ struct DiagramDrawing {
     }
 
     var aspect: CGFloat { bounds.height > 0 ? bounds.width / bounds.height : 2 }
+    var naturalSize: CGSize { CGSize(width: max(bounds.width, 1), height: max(bounds.height, 1)) }
 
     private func scale(for size: CGSize) -> CGFloat {
         min(size.width / max(bounds.width, 1), size.height / max(bounds.height, 1))

@@ -64,40 +64,52 @@ struct AgentWorkBanner: View {
     var body: some View {
         let specialists = model.agent.specialists
         let validating = model.agent.validating
-        VStack(alignment: .leading, spacing: 6) {
-            if let topic = specialists.topic {
-                HStack(spacing: 8) {
-                    ProgressView().controlSize(.small)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text("Specialists are reviewing \(topic)").font(.callout.weight(.medium))
-                        if let doing = specialists.doing {
-                            Text(doing).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+        let visible = specialists.topic != nil || specialists.said != nil || !validating.running.isEmpty
+            || validating.said != nil
+        if visible {
+            VStack(alignment: .leading, spacing: 6) {
+                if let topic = specialists.topic {
+                    HStack(spacing: 8) {
+                        ProgressView().controlSize(.small)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text("Specialists are reviewing \(topic)").font(.callout.weight(.medium))
+                            if let doing = specialists.doing {
+                                Text(doing).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            }
                         }
+                        Spacer()
+                        CommandButton(id: "ask.stop-specialists", model: model, title: "Stop")
+                            .controlSize(.small)
                     }
-                    Spacer()
-                    CommandButton(id: "ask.stop-specialists", model: model, title: "Stop")
-                        .controlSize(.small)
-                }
-            } else if let said = specialists.said {
-                Label(said.text, systemImage: said.worked ? "checkmark.seal" : "exclamationmark.triangle")
+                } else if let said = specialists.said {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Image(systemName: said.worked ? "checkmark.seal.fill" : "exclamationmark.triangle.fill")
+                            .foregroundStyle(said.worked ? .green : .red)
+                        Text(said.text).lineLimit(4)
+                    }
                     .font(.callout)
                     .foregroundStyle(said.worked ? Color.primary : .red)
-                    .lineLimit(4)
-            }
-            ForEach(validating.running, id: \.self) { place in
-                HStack(spacing: 8) {
-                    ProgressView().controlSize(.small)
-                    Text("Validating \(place)").font(.callout).lineLimit(1)
+                }
+                ForEach(validating.running, id: \.self) { place in
+                    HStack(spacing: 8) {
+                        ProgressView().controlSize(.small)
+                        Text("Validating \(place)").font(.callout).lineLimit(1)
+                    }
+                }
+                if validating.running.isEmpty, let said = validating.said {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Image(systemName: "checkmark.bubble.fill").foregroundStyle(.tint)
+                        Text(said).lineLimit(4)
+                    }
+                    .font(.callout)
                 }
             }
-            if validating.running.isEmpty, let said = validating.said {
-                Label(said, systemImage: "checkmark.bubble").font(.callout).lineLimit(4)
-            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(.bar)
+            .overlay(alignment: .bottom) { Divider() }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, specialists.topic != nil || specialists.said != nil || !validating.running.isEmpty
-                 || validating.said != nil ? 8 : 0)
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

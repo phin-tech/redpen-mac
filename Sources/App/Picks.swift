@@ -134,6 +134,7 @@ struct PickSheet: View {
                 Button("Cancel", role: .cancel) { model.cancelPick() }
                     .keyboardShortcut(.cancelAction)
                 Button(model.picks.busy ? "Fetching…" : "Review") { Task { await model.sendPick() } }
+                    .buttonStyle(.borderedProminent)
                     .keyboardShortcut(.defaultAction)
                     .disabled(model.picks.busy
                         || model.picks.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)

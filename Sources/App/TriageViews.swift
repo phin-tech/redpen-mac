@@ -38,6 +38,8 @@ struct RowTriage: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .labelStyle(.titleAndIcon)
+                .lineLimit(1)
+                .fixedSize()
                 .help(stack.said.prefix(1).uppercased() + stack.said.dropFirst())
         }
         ForEach(pull.marks.prefix(2), id: \.word) { MarkChip(mark: $0) }
@@ -86,15 +88,41 @@ struct PullFacts: View {
 
     @ViewBuilder private func stop(_ number: UInt64, key: String, merged: Bool) -> some View {
         if key == pull.key {
-            Text(verbatim: "#\(number)").fontWeight(.semibold)
+            Text(verbatim: "#\(number)")
+                .font(.caption.monospacedDigit().weight(.semibold))
+                .foregroundStyle(Color.accentColor)
+                .padding(.horizontal, 6.5)
+                .padding(.vertical, 2)
+                .background(Color.accentColor.opacity(0.14), in: Capsule())
+                .overlay(Capsule().strokeBorder(Color.accentColor.opacity(0.28), lineWidth: 0.5))
         } else if merged {
-            Text(verbatim: "#\(number) merged").foregroundStyle(.tertiary)
+            Text(verbatim: "#\(number) merged")
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.tertiary)
+                .padding(.horizontal, 6.5)
+                .padding(.vertical, 2)
+                .background(Color.primary.opacity(0.04), in: Capsule())
         } else if let other = model.sections.lazy.flatMap(\.pulls).first(where: { $0.key == key }) {
-            Button("#\(number)") { model.go(to: other) }
-                .buttonStyle(.link)
-                .help(other.title)
+            Button {
+                model.go(to: other)
+            } label: {
+                Text(verbatim: "#\(number)")
+                    .font(.caption.monospacedDigit().weight(.medium))
+                    .foregroundStyle(.primary)
+                    .padding(.horizontal, 6.5)
+                    .padding(.vertical, 2)
+                    .background(Color.primary.opacity(0.06), in: Capsule())
+                    .overlay(Capsule().strokeBorder(Color.primary.opacity(0.10), lineWidth: 0.5))
+            }
+            .buttonStyle(.plain)
+            .help(other.title)
         } else {
-            Text(verbatim: "#\(number)").foregroundStyle(.secondary)
+            Text(verbatim: "#\(number)")
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 6.5)
+                .padding(.vertical, 2)
+                .background(Color.primary.opacity(0.04), in: Capsule())
                 .help("Not in the lists")
         }
     }
@@ -121,6 +149,7 @@ struct MarkSheet: View {
                 Button("Cancel", role: .cancel) { dismiss() }
                     .keyboardShortcut(.cancelAction)
                 Button("Mark", action: markTyped)
+                    .buttonStyle(.borderedProminent)
                     .keyboardShortcut(.defaultAction)
                     .disabled(readMark(typed: typed) == nil)
             }
@@ -134,9 +163,11 @@ struct MarkSheet: View {
         if !marks.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
                 Text(title).font(.caption).foregroundStyle(.secondary)
-                FlowRow(marks) { mark in
-                    Button { toggle(mark.word) } label: { MarkChip(mark: mark) }
-                        .buttonStyle(.plain)
+                WrapLayout(spacing: 6) {
+                    ForEach(marks, id: \.word) { mark in
+                        Button { toggle(mark.word) } label: { MarkChip(mark: mark) }
+                            .buttonStyle(.plain)
+                    }
                 }
             }
         }
@@ -150,27 +181,6 @@ struct MarkSheet: View {
     private func toggle(_ word: String) {
         dismiss()
         Task { await model.toggleMark(word, on: pull) }
-    }
-}
-
-/// Marks in rows that wrap, as tags do.
-private struct FlowRow<Content: View>: View {
-    let marks: [PullMark]
-    let content: (PullMark) -> Content
-
-    init(_ marks: [PullMark], @ViewBuilder content: @escaping (PullMark) -> Content) {
-        self.marks = marks
-        self.content = content
-    }
-
-    var body: some View {
-        // Three to a row reads as a set of tags without a layout of its own.
-        let rows = stride(from: 0, to: marks.count, by: 3).map { Array(marks[$0..<min($0 + 3, marks.count)]) }
-        VStack(alignment: .leading, spacing: 4) {
-            ForEach(rows.indices, id: \.self) { row in
-                HStack(spacing: 4) { ForEach(rows[row], id: \.word) { content($0) } }
-            }
-        }
     }
 }
 

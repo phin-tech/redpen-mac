@@ -360,19 +360,26 @@ struct FoundAppsBanner: View {
     var body: some View {
         let asking = setup.undecided.filter { !notNow.contains($0.id) }
         if let app = asking.first {
-            VStack(alignment: .leading, spacing: 6) {
-                Label("\(app.title) is on this Mac. Let \(agentName) use its tools?", systemImage: "puzzlepiece.extension")
-                    .font(.callout)
-                HStack {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Image(systemName: "puzzlepiece.extension.fill")
+                        .foregroundStyle(.tint)
+                    Text("\(app.title) is on this Mac. Let \(agentName) use its tools?")
+                        .font(.callout)
+                }
+                HStack(spacing: 6) {
                     Button("Allow") { Task { await setup.allow(app.id, true) } }
+                        .buttonStyle(.borderedProminent)
                     Button("Not Now") { notNow.insert(app.id) }
                     Button("Never") { Task { await setup.allow(app.id, false) } }
                 }
                 .controlSize(.small)
             }
-            .padding(10)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Color.accentColor.opacity(0.08))
+            .overlay(alignment: .bottom) { Divider() }
         }
     }
 }

@@ -84,6 +84,8 @@ final class AgentModel {
     var agentName = "Agent"
     /// Bumped to put the keys in the composer.
     var focusRequests = 0
+    /// Bumped whenever any thread starts, updates, or finishes so toolbar/diff live status indicators redraw immediately.
+    var activityRevision = 0
     /// Not watched: each conversation is, and a view asking for one that isn't there yet makes it as it draws.
     @ObservationIgnored private(set) var threads: [String?: AgentThread] = [:]
 
@@ -133,6 +135,34 @@ final class AgentModel {
 
     var canStart: Bool { starter != nil }
 
+    /// Whether the agent has an active turn running on `topic` (observed cleanly without creating a thread).
+    func isBusy(for topic: String?) -> Bool {
+        _ = activityRevision
+        return threads[topic]?.busy == true
+    }
+
+    /// Concise live status text for the diff/toolbar activity indicator while the agent is working on `topic`.
+    func liveStatus(for topic: String?) -> String? {
+        _ = activityRevision
+        if let spec = specialists.topic, spec == topic {
+            return specialists.doing.map { "Specialists: \($0)" } ?? "Specialists are reviewing…"
+        }
+        if let place = validating.running.first {
+            return "Validating \(place)…"
+        }
+        guard let thread = threads[topic], thread.busy else { return nil }
+        if thread.stopping { return "Stopping \(agentName)…" }
+        switch thread.said.last {
+        case .tool(_, let name, _, .running):
+            let short = name.split(separator: "__").last.map(String.init) ?? name
+            return "\(agentName) is using \(short)…"
+        case .agent:
+            return "\(agentName) is writing…"
+        default:
+            return "\(agentName) is thinking…"
+        }
+    }
+
     /// The conversation about `topic`, read from where it's kept the first time it's asked for.
     func thread(_ topic: String?) -> AgentThread {
         if let thread = threads[topic] { return thread }
@@ -166,6 +196,7 @@ final class AgentModel {
         thread.busy = true
         thread.stopping = false
         thread.revision += 1
+        activityRevision += 1
         Task { await deliver(text, in: thread) }
     }
 
@@ -180,6 +211,7 @@ final class AgentModel {
             thread.said.append(.failed("\(error)"))
             thread.busy = false
             thread.revision += 1
+            activityRevision += 1
         }
     }
 
@@ -262,6 +294,7 @@ final class AgentModel {
         }
         thread.busy = false
         thread.stopping = false
+        activityRevision += 1
         if thread.hushed {
             // The end of an answer stopped short: the conversation was freed when it was stopped.
             thread.hushed = false
@@ -277,6 +310,7 @@ final class AgentModel {
         guard let thread = threads[topic], thread.busy, !thread.stopping else { return }
         thread.stopping = true
         thread.revision += 1
+        activityRevision += 1
         var stoppedShort = false
         if let talk = thread.talk { stoppedShort = await Self.stop(talk) }
         // It may have finished on its own meanwhile.
@@ -294,6 +328,7 @@ final class AgentModel {
         }
         thread.busy = false
         thread.stopping = false
+        activityRevision += 1
         if !thread.waiting.isEmpty {
             thread.draft = (thread.waiting + [thread.draft].filter { !$0.isEmpty }).joined(separator: "\n\n")
             thread.waiting = []

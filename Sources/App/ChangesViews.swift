@@ -30,7 +30,7 @@ struct FileTree: View {
             }
         }
         .listStyle(.inset)
-        .safeAreaInset(edge: .bottom) {
+        .safeAreaInset(edge: .bottom, spacing: 0) {
             if !files.isEmpty {
                 // Of the files shown: only what's new may leave out some marked Viewed.
                 ViewedCount(viewed: files.filter { viewed.contains($0.path) }.count, of: files.count)
@@ -52,10 +52,15 @@ struct FileRow: View {
                 .help(viewed ? "Viewed: folded in the diff" : "Mark Viewed")
             Text(URL(filePath: file.path).lastPathComponent)
                 .lineLimit(1)
+                .truncationMode(.middle)
                 .foregroundStyle(viewed ? .secondary : .primary)
-            Spacer()
-            Text("+\(file.added)").foregroundStyle(.green).monospacedDigit()
-            Text("−\(file.removed)").foregroundStyle(.red).monospacedDigit()
+            Spacer(minLength: 4)
+            if file.added > 0 {
+                Text("+\(file.added)").foregroundStyle(.green).monospacedDigit()
+            }
+            if file.removed > 0 {
+                Text("−\(file.removed)").foregroundStyle(.red).monospacedDigit()
+            }
         }
         .font(.callout)
     }
@@ -69,13 +74,20 @@ struct ViewedCount: View {
         HStack(spacing: 8) {
             ProgressView(value: Double(viewed), total: Double(max(of, 1)))
                 .progressViewStyle(.linear)
-                .frame(maxWidth: 80)
-            Text("\(viewed) of \(of) viewed").font(.callout).foregroundStyle(.secondary).monospacedDigit()
-            Spacer()
+                .frame(maxWidth: 72)
+            Text("\(viewed) of \(of) viewed")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .monospacedDigit()
+                .lineLimit(1)
+                .fixedSize()
+            Spacer(minLength: 0)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
+        .frame(maxWidth: .infinity)
         .background(.bar)
+        .overlay(alignment: .top) { Divider() }
     }
 }
 
@@ -98,7 +110,12 @@ struct ChangesPane: View {
             act: { action, note in Task { await model.perform(action, on: note) } },
             toggleViewed: { path in Task { await model.toggleViewed(path) } },
             look: model.rowsLook, toggleSince: { Task { await model.toggleSince() } }, notes: model.notesWiring)
-        .safeAreaInset(edge: .top, spacing: 0) { SinceBar(model: model) }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            VStack(spacing: 0) {
+                SinceBar(model: model)
+                DiffAgentActivityBar(model: model)
+            }
+        }
         .task { await model.loadNoteStyle() }
         .task(id: HouseAsk(changes)) { await model.showHouseFiles() }
         .inspector(isPresented: $model.showsTour) {
@@ -106,7 +123,7 @@ struct ChangesPane: View {
                       threads: changes.subject.pull == nil ? nil : TourThreads(model: model, changes: changes)) {
                 model.go(to: $0)
             }
-                .inspectorColumnWidth(min: 300, ideal: 380, max: 560)
+                .inspectorColumnWidth(min: 280, ideal: 340, max: 520)
         }
         .sheet(isPresented: Bindable(model.agent.validating).asking) {
             ValidateSheet(model: model, changes: changes, validating: model.agent.validating, setup: model.agent.setup)
@@ -150,10 +167,12 @@ struct PullToolbar: ToolbarContent {
                 // The same items whatever's shown, each dimmed by its command when it doesn't apply.
                 CommandButton(id: "changes.review", model: model, symbol: "text.badge.checkmark")
                     .help("Post your review, with the notes added to it (⌘Return)")
-                CommandButton(id: "checks.again", model: model, symbol: "arrow.clockwise")
+                CommandButton(id: "checks.again", model: model, symbol: "arrow.clockwise.circle")
                     .help("Ask the Forge for the checks again")
                 CommandButton(id: "pull.open-browser", model: model)
                 PullShareLink(model: model)
+                TourInspectorToggle(model: model)
+                AgentInspectorToggle(model: model)
             }
         }
     }
@@ -175,6 +194,94 @@ private struct PullToolbarItem<Content: View>: View {
             EmptyView()
         } else {
             content
+        }
+    }
+}
+
+/// Toggles the Tour inspector panel from the Pull Request toolbar (enabled while viewing Changes).
+private struct TourInspectorToggle: View {
+    let model: AppModel
+
+    var body: some View {
+        let hasTour = model.showsPullChanges && model.changes?.tour != nil
+        Toggle(isOn: Binding(
+            get: { model.showsTour && model.showsPullChanges },
+            set: { _ in AppCommands.run("changes.tour", model) }
+        )) {
+            Label("Tour", systemImage: hasTour ? "map.fill" : "map")
+        }
+        .disabled(!model.showsPullChanges)
+        .help("Show or hide the agent’s tour of these changes (⌥⌘I)")
+    }
+}
+
+/// Toggles the Agent inspector panel from the toolbar, with a live working indicator when the agent is answering.
+private struct AgentInspectorToggle: View {
+    let model: AppModel
+
+    var body: some View {
+        let busy = model.agent.isBusy(for: model.pull?.agentTopic)
+            || model.agent.specialists.topic != nil
+            || !model.agent.validating.running.isEmpty
+        Toggle(isOn: Binding(
+            get: { model.agent.shown },
+            set: { _ in AppCommands.run("agent.toggle", model) }
+        )) {
+            HStack(spacing: 4) {
+                if busy {
+                    ProgressView().controlSize(.mini).scaleEffect(0.75)
+                } else {
+                    Image(systemName: "sparkles")
+                }
+                Text("Agent")
+            }
+        }
+        .help(busy ? "\(model.agent.agentName) is working… (⌥⌘A to view)" : "Show or hide the Agent panel (⌥⌘A)")
+    }
+}
+
+/// Dottie-style live activity bar over the diff whenever the agent is answering on this pull request
+/// (including after replying to an inline note) or specialists/validators are running.
+struct DiffAgentActivityBar: View {
+    let model: AppModel
+
+    var body: some View {
+        let topic = model.pull?.agentTopic
+        let status = model.agent.liveStatus(for: topic)
+        if let status {
+            HStack(spacing: 8) {
+                HStack(spacing: 6) {
+                    ProgressView()
+                        .controlSize(.mini)
+                        .scaleEffect(0.8)
+                    Text(status)
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(Color.accentColor)
+                        .lineLimit(1)
+                }
+                .padding(.horizontal, 9)
+                .padding(.vertical, 3)
+                .background(Color.accentColor.opacity(0.12), in: Capsule())
+                .overlay(Capsule().strokeBorder(Color.accentColor.opacity(0.24), lineWidth: 0.5))
+
+                Spacer(minLength: 8)
+
+                if !model.agent.shown {
+                    ActionPill(title: "Show Agent", systemImage: "sparkles", tint: .accentColor) {
+                        model.agent.aboutAll = false
+                        model.agent.shown = true
+                    }
+                }
+                if model.agent.isBusy(for: topic) {
+                    ActionPill(title: "Stop", systemImage: "stop.fill", tint: .red) {
+                        Task { await model.agent.stop(topic) }
+                    }
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .background(.bar)
+            .overlay(alignment: .bottom) { Divider() }
         }
     }
 }
@@ -208,7 +315,7 @@ struct PullView: View {
             }
         }
         .onChange(of: model.reviewing.showing, initial: true) { _, showing in
-            model.reviewing.columns = showing == .changes ? .doubleColumn : .all
+            model.reviewing.columns = (showing == .changes || model.agent.shown) ? .doubleColumn : .all
         }
         .task(id: PullLoad(key: pull.key, showing: model.reviewing.showing, patchFile: model.reviewing.patchFile)) {
             if model.reviewing.showing == .changes { await model.loadPullChanges(pull) }
@@ -285,6 +392,7 @@ struct ReviewSheet: View {
                 Button(model.reviewing.posting ? "Posting…" : "Post Review") {
                     Task { await model.postReview(summary: summary, verdict: verdict) }
                 }
+                .buttonStyle(.borderedProminent)
                 .keyboardShortcut(.defaultAction)
                 .disabled(model.reviewing.posting || isRefused)
             }
@@ -316,8 +424,12 @@ struct ReviewSheet: View {
                             }
                         }
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(8)
                 }
                 .frame(maxHeight: 160)
+                .background(Color(nsColor: .textBackgroundColor), in: .rect(cornerRadius: 6))
+                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.separator))
             }
         }
     }

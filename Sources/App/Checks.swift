@@ -243,7 +243,8 @@ private struct CheckDetail: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(8)
                     }
-                    .background(.background.secondary, in: .rect(cornerRadius: 6))
+                    .background(Color(nsColor: .controlBackgroundColor), in: .rect(cornerRadius: 6))
+                    .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.separator))
                 } else if row.job == nil {
                     Text(row.url == nil
                         ? "Its Forge keeps no log for this check."
@@ -253,6 +254,7 @@ private struct CheckDetail: View {
                 Spacer(minLength: 0)
             }
             .padding(16)
+            .background(Color(nsColor: .textBackgroundColor))
         } else {
             ContentUnavailableView("No Check Selected", systemImage: "checklist")
         }

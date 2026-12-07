@@ -5,29 +5,54 @@ options:
   developmentLanguage: en
   deploymentTarget:
     macOS: "15.0"
+settings:
+  base:
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
 packages:
   # Dottie's drawing engine, from the checkout beside this one: it lays out and draws tour diagrams.
   DottieKit:
     path: ../dottie
+  # Shared native macOS Agent chat UI, also used by Dottie.
+  TypecaseAgentKit:
+    path: ../typecase/swift/TypecaseAgentKit
   # GitHub-flavoured Markdown, at the version Dottie uses.
   Markdown:
     url: https://github.com/swiftlang/swift-markdown.git
     exactVersion: 0.9.0
+  # In-place updates via https://apps.phin.tech/redpen-native/appcast.xml.
+  Sparkle:
+    url: https://github.com/sparkle-project/Sparkle
+    exactVersion: 2.10.0
 targets:
   RedPenMac:
     type: application
     platform: macOS
+    scheme: {}
+    configFiles:
+      Debug: Signing.xcconfig
+      Release: Signing.xcconfig
     dependencies:
       - package: DottieKit
         product: DottieKit
+      - package: TypecaseAgentKit
+        product: TypecaseAgentKit
       - package: Markdown
+      - package: Sparkle
     sources:
       - Sources/App
       - path: Generated/redpen_ffi.swift
-    # The Info Xcode makes, with this app's link scheme: `redpen-native:`, since `redpen:` is the GPUI app's.
+      - path: Resources/AppIcon.icns
+        buildPhase: resources
+    # The Info Xcode makes, with this app's link scheme (`redpen-native:`), icon, and Sparkle feed.
     info:
       path: Generated/Info.plist
       properties:
+        CFBundleIconFile: AppIcon
+        LSApplicationCategoryType: public.app-category.developer-tools
+        SUEnableAutomaticChecks: true
+        SUFeedURL: https://apps.phin.tech/redpen-native/appcast.xml
+        SUPublicEDKey: 2mirghhdXOaz0RtSlgkR5MOzQxF+QkubzK9tgq8eO8U=
         CFBundleURLTypes:
           - CFBundleURLName: tech.phin.redpen.native
             CFBundleURLSchemes: [redpen-native]
@@ -36,10 +61,10 @@ targets:
         PRODUCT_NAME: Red Pen Native
         PRODUCT_BUNDLE_IDENTIFIER: tech.phin.redpen.native
         SWIFT_VERSION: "6.0"
+        ENABLE_HARDENED_RUNTIME: YES
         GENERATE_INFOPLIST_FILE: YES
         LOCALIZATION_PREFERS_STRING_CATALOGS: YES
         SWIFT_EMIT_LOC_STRINGS: YES
-        CODE_SIGN_IDENTITY: "-"
         ARCHS: arm64
         OTHER_SWIFT_FLAGS: "-Xcc -fmodule-map-file=$(SRCROOT)/Generated/redpen_ffiFFI.modulemap"
         HEADER_SEARCH_PATHS: "$(SRCROOT)/Generated"

@@ -7,7 +7,7 @@ struct RootView: View {
     var body: some View {
         NavigationSplitView(columnVisibility: $model.reviewing.columns) {
             Sidebar(model: model)
-                .navigationSplitViewColumnWidth(min: 180, ideal: 210, max: 300)
+                .navigationSplitViewColumnWidth(min: 170, ideal: 200, max: 280)
                 .guideTarget("sidebar")
         } content: {
             QueueColumn(model: model).guideTarget("lists")
@@ -48,7 +48,7 @@ struct QueueColumn: View {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .navigationSplitViewColumnWidth(min: 280, ideal: 360, max: 520)
+        .navigationSplitViewColumnWidth(min: 260, ideal: 320, max: 460)
     }
 }
 
@@ -70,10 +70,17 @@ struct DetailColumn: View {
                 }
             }
             // Pull requests kept in tabs (`Tabs.swift`).
+            .frame(minWidth: 380)
             .safeAreaInset(edge: .top, spacing: 0) { TabStrip(model: model) }
             .inspector(isPresented: Bindable(model.agent).shown) {
-                AgentPanel(model: model).inspectorColumnWidth(min: 300, ideal: 380, max: 600)
+                AgentPanel(model: model).inspectorColumnWidth(min: 280, ideal: 340, max: 520)
                     .environment(\.openURL, OpenURLAction { model.around.handle($0, in: model) })
+            }
+            .onChange(of: model.agent.shown) { _, shown in
+                // Step the sidebar aside when the Agent panel opens so the pull request keeps room to read.
+                if shown, model.reviewing.columns == .all {
+                    model.reviewing.columns = .doubleColumn
+                }
             }
         }
     }
@@ -141,7 +148,7 @@ struct QueueList: View {
             }
         }
         .searchable(text: $model.search, tokens: Bindable(model.lists).tokens, isPresented: $model.searchFocused,
-                    placement: .sidebar, prompt: "Search or filter: repo:, author:, is:…") { TokenLabel(token: $0) }
+                    placement: .sidebar, prompt: "Filter pull requests") { TokenLabel(token: $0) }
         .searchSuggestions { FilterSuggestions(model: model) }
         // A filter typed whole becomes a token, as the GPUI app's filter bar makes a pill.
         .onChange(of: model.search) { model.absorbTokens() }
@@ -175,6 +182,7 @@ struct QueueList: View {
 /// were last fetched, and a warning when an Account didn't answer.
 struct QueueStatus: View {
     let model: AppModel
+    @State private var showsProblems = false
 
     var body: some View {
         let fetch = model.fetch
@@ -188,10 +196,23 @@ struct QueueStatus: View {
                 .help(line)
             Spacer(minLength: 8)
             if !fetch.problems.isEmpty {
-                Image(systemName: "exclamationmark.triangle.fill")
-                    .foregroundStyle(.yellow)
-                    .help(fetch.problems.joined(separator: "\n"))
-                    .accessibilityLabel("Not every Account answered")
+                Button { showsProblems.toggle() } label: {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.orange)
+                }
+                .buttonStyle(.plain)
+                .help(fetch.problems.joined(separator: "\n"))
+                .accessibilityLabel("Not every Account answered")
+                .popover(isPresented: $showsProblems) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Couldn’t Refresh").font(.headline)
+                        ForEach(fetch.problems, id: \.self) { problem in
+                            Text(problem).textSelection(.enabled)
+                        }
+                    }
+                    .padding()
+                    .frame(maxWidth: 360, alignment: .leading)
+                }
             }
             if !fetch.refreshing, let last = fetch.last {
                 // Room permitting: the count matters more than the time.
@@ -241,7 +262,7 @@ struct PullRowView: View {
                     Spacer(minLength: 8)
                     Text(Date(timeIntervalSince1970: TimeInterval(pull.activity)),
                          format: .relative(presentation: .numeric, unitsStyle: .narrow))
-                        .font(.callout).foregroundStyle(.secondary)
+                        .font(.callout).foregroundStyle(.secondary).monospacedDigit().fixedSize()
                 }
                 Text(verbatim: "\(pull.repo) #\(pull.number) · \(pull.author)")
                     .font(.callout).foregroundStyle(.secondary).lineLimit(1)
@@ -250,8 +271,9 @@ struct PullRowView: View {
                         .font(.callout)
                         .foregroundStyle(pull.changed ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
                         .lineLimit(1)
+                        .layoutPriority(1)
                     if pull.findings > 0 {
-                        Text("\(pull.findings) Findings").font(.callout).foregroundStyle(.red)
+                        Text("\(pull.findings) Findings").font(.callout).foregroundStyle(.red).fixedSize()
                     }
                     ForEach(pull.labels.prefix(2), id: \.name) { LabelChip(label: $0) }
                     RowTriage(pull: pull)
@@ -313,20 +335,20 @@ struct PullDetail: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                Text(pull.title).font(.title2).fontWeight(.semibold)
+                Text(pull.title).font(.title2).fontWeight(.semibold).textSelection(.enabled)
                 HStack(spacing: 6) {
-                    CheckMark(state: pull.checks).fixedSize()
-                    Text(verbatim: "\(pull.repo) #\(pull.number) by \(pull.author)")
+                    if pull.checks != .none { CheckMark(state: pull.checks).fixedSize() }
+                    Text(verbatim: "\(pull.repo) #\(pull.number) by \(pull.author)").textSelection(.enabled)
                     PullStateMark(state: pull.state, words: true)
                     if pull.conflicts {
                         Label("Conflicts", systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
                     }
                 }
                 .foregroundStyle(.secondary)
-                Text(verbatim: "\(pull.branch) → \(pull.base)")
-                    .font(.callout.monospaced()).foregroundStyle(.secondary)
+                BranchPill(branch: pull.branch, base: pull.base)
+                PullActionPills(model: model, pull: pull)
                 if !pull.labels.isEmpty {
-                    HStack { ForEach(pull.labels, id: \.name) { LabelChip(label: $0) } }
+                    WrapLayout(spacing: 6) { ForEach(pull.labels, id: \.name) { LabelChip(label: $0) } }
                 }
                 PullFacts(model: model, pull: pull)
                 Divider()
@@ -343,6 +365,146 @@ struct PullDetail: View {
         }
         .background(Color(nsColor: .textBackgroundColor))
         .task(id: pull.key) { said = await model.conversation(pull) }
+    }
+}
+
+/// Interactive branch pill: shows `branch → base` and copies the branch name on click.
+struct BranchPill: View {
+    let branch: String
+    let base: String
+    @State private var hovered = false
+    @State private var copied = false
+
+    var body: some View {
+        Button {
+            copy(branch)
+            copied = true
+            Task {
+                try? await Task.sleep(for: .seconds(1.4))
+                copied = false
+            }
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: copied ? "checkmark" : "arrow.triangle.branch")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(copied ? .green : .secondary)
+                Text(verbatim: "\(branch) → \(base)")
+                    .font(.caption.monospaced())
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                if copied {
+                    Text("Copied")
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(.green)
+                }
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3.5)
+            .background(
+                Color.primary.opacity(hovered ? 0.08 : 0.045),
+                in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
+            )
+        }
+        .buttonStyle(.plain)
+        .onHover { hovered = $0 }
+        .help("Click to copy branch name “\(branch)”")
+    }
+}
+
+/// Dottie-style quick-action pills under the pull request header for frequent actions and navigation.
+struct PullActionPills: View {
+    let model: AppModel
+    let pull: PullRow
+    @State private var copiedLink = false
+
+    var body: some View {
+        WrapLayout(spacing: 6) {
+            ActionPill(title: "Changes", systemImage: "doc.text.magnifyingglass", tint: .accentColor) {
+                model.reviewing.showing = .changes
+            }
+            ActionPill(title: "Checks", systemImage: checkSymbol, tint: checkTint) {
+                model.reviewing.showing = .checks
+            }
+            ActionPill(title: "Ask Agent", systemImage: "sparkles", tint: .purple) {
+                model.agent.aboutAll = false
+                model.agent.shown = true
+            }
+            ActionPill(title: "Open in Browser", systemImage: "arrow.up.forward.square") {
+                AppCommands.run("pull.open-browser", model)
+            }
+            ActionPill(title: copiedLink ? "Copied Link" : "Copy Link",
+                       systemImage: copiedLink ? "checkmark" : "link",
+                       tint: copiedLink ? .green : nil) {
+                copy(pull.url)
+                copiedLink = true
+                Task {
+                    try? await Task.sleep(for: .seconds(1.4))
+                    copiedLink = false
+                }
+            }
+            ActionPill(title: "Mark…", systemImage: "tag") {
+                AppCommands.run("mark.other", model)
+            }
+        }
+    }
+
+    private var checkSymbol: String {
+        switch pull.checks {
+        case .failing: "xmark.circle.fill"
+        case .pending: "clock.fill"
+        case .passing: "checkmark.circle.fill"
+        case .none: "checkmark.seal"
+        }
+    }
+
+    private var checkTint: Color? {
+        switch pull.checks {
+        case .failing: .red
+        case .pending: .orange
+        case .passing: .green
+        case .none: nil
+        }
+    }
+}
+
+/// Tactile capsule action pill matching Dottie's bar controls.
+struct ActionPill: View {
+    let title: String
+    let systemImage: String
+    var tint: Color? = nil
+    let action: () -> Void
+    @State private var hovered = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 4.5) {
+                Image(systemName: systemImage)
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundStyle(tint ?? .secondary)
+                Text(title)
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, 8.5)
+            .padding(.vertical, 4)
+            .background(
+                (tint != nil && hovered ? tint!.opacity(0.14) : Color.primary.opacity(hovered ? 0.09 : 0.05)),
+                in: Capsule()
+            )
+            .overlay(
+                Capsule()
+                    .strokeBorder(tint != nil ? tint!.opacity(0.22) : Color.primary.opacity(0.08), lineWidth: 0.5)
+            )
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovered = $0 }
     }
 }
 
@@ -376,8 +538,11 @@ struct Conversation: View {
             }
             .padding(.top, 16)
             if said == nil {
-                Text("Not kept yet: the current Red Pen keeps a conversation once it’s been opened there.")
-                    .font(.callout).foregroundStyle(.secondary)
+                HStack(spacing: 6) {
+                    ProgressView().controlSize(.small)
+                    Text("Loading conversation…")
+                }
+                .font(.callout).foregroundStyle(.secondary)
             } else if shown.isEmpty {
                 Text("Nothing said yet.").font(.callout).foregroundStyle(.secondary)
             }
@@ -425,6 +590,43 @@ struct SaidView: View {
     }
 }
 
+/// Wraps chips onto as many lines as needed within the available width.
+struct WrapLayout: Layout {
+    var spacing: CGFloat = 6
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        arrange(in: proposal.width ?? .infinity, subviews: subviews).size
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let positions = arrange(in: bounds.width, subviews: subviews).positions
+        for (subview, origin) in zip(subviews, positions) {
+            subview.place(at: CGPoint(x: bounds.minX + origin.x, y: bounds.minY + origin.y), proposal: .unspecified)
+        }
+    }
+
+    private func arrange(in width: CGFloat, subviews: Subviews) -> (size: CGSize, positions: [CGPoint]) {
+        var positions: [CGPoint] = []
+        var x: CGFloat = 0
+        var y: CGFloat = 0
+        var rowHeight: CGFloat = 0
+        var maxWidth: CGFloat = 0
+        for subview in subviews {
+            let size = subview.sizeThatFits(.unspecified)
+            if x > 0 && x + size.width > width {
+                x = 0
+                y += rowHeight + spacing
+                rowHeight = 0
+            }
+            positions.append(CGPoint(x: x, y: y))
+            rowHeight = max(rowHeight, size.height)
+            x += size.width + spacing
+            maxWidth = max(maxWidth, x - spacing)
+        }
+        return (CGSize(width: maxWidth, height: y + rowHeight), positions)
+    }
+}
+
 struct FileList: View {
     @Bindable var model: AppModel
 
@@ -461,12 +663,15 @@ struct ChangesDetail: View {
             }
         }
         .toolbar {
+            let inConflicts = model.conflicts.shown(in: model)
             // View › Show or Hide the Tour, ⌥⌘I, as a toggle.
             Toggle("Tour", systemImage: "map", isOn: Binding(
                 get: { model.showsTour }, set: { _ in AppCommands.run("changes.tour", model) }))
+                .disabled(inConflicts)
                 .help("Show or hide the agent's tour of these changes")
             CommandButton(id: "local.reload", model: model, title: "Reload", symbol: "arrow.clockwise")
             CommandButton(id: "changes.review", model: model, title: "Send a Round", symbol: "paperplane")
+                .disabled(inConflicts)
                 .help("Send your notes to the agent writing these changes (⌘Return)")
         }
         .sheet(isPresented: Bindable(model.rounds).composing) { RoundSheet(model: model, round: model.rounds) }

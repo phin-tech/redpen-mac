@@ -17,7 +17,7 @@ If the `redpen` MCP tools (`open_local`, `wait_for_round`, `open_plan`, `wait_fo
 claude mcp add redpen -- "/Applications/Red Pen Native.app/Contents/Helpers/redpen" mcp
 ```
 
-Or run `redpen doctor` to verify your CLI link, skills, database, and MCP handshake.
+Or run `redpen doctor` to verify your CLI link, skills, database, and MCP handshake. To auto-open Claude Code plans on `ExitPlanMode`, run `redpen hook install`.
 
 ## 1. Live Local Code Review (Local Changes)
 
@@ -46,7 +46,7 @@ Use Plan Review to get structured, inline feedback and explicit approval on a pl
 
 1. **Open the plan live:** Call `open_plan` with `title` and either `file` (e.g. `PLAN.md`) or `markdown` (inline text). Red Pen Native opens it immediately in the **Plans** section.
 2. **Pin open questions (optional):** Call `add_plan_note` with `quote` (or `line`), `body`, and optional `options` (plus `multi_select: true`) for clickable multiple-choice questions right on the plan.
-3. **Wait for review:** Call `wait_for_plan_review` (`id`, `timeout: 90`, max `110`). Red Pen Native shows **`Agent listening`** on the plan.
+3. **Wait for review:** Call `wait_for_plan_review` (`id`, `timeout: 90`, max `110`). Red Pen Native shows **`Agent listening`** on the plan. The user can highlight text to comment, suggest replacements (`Replace with:`), or mark deletions, answer multiple-choice pills, and submit a round.
 4. **Iterate:**
    - Update the plan with `update_plan` (preserving notes and bumping the revision), or edit the file on disk and call `update_plan`.
    - Reply to each note with `reply_plan_note` (and `resolve: true` when addressed).

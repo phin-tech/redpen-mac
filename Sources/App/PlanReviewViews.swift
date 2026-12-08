@@ -44,10 +44,10 @@ extension PlanStatus {
 
     var tint: Color {
         switch self {
-        case .reviewing: .secondary
-        case .approved: .green
-        case .needsChanges: .orange
-        case .commented: .accentColor
+        case .reviewing: RedPenTheme.vermilion
+        case .approved: RedPenTheme.ok
+        case .needsChanges: RedPenTheme.tourInk
+        case .commented: RedPenTheme.forgeInk
         }
     }
 }
@@ -230,9 +230,10 @@ struct PlanDetailView: View {
     @State private var draftInk = NoteInk.consider
     @State private var replyingTo: Int64?
     @State private var replyBody = ""
-    /// Current text selection inside a plan block, for Plannotator-style inline Comment / Suggest / Delete.
+    /// Current text selection inside a plan block, for the shared floating selection toolbar.
     @State private var selectedBlockId: Int?
     @State private var selectedText = ""
+    @State private var selectedRect: CGRect = .zero
 
     var body: some View {
         Group {
@@ -247,11 +248,12 @@ struct PlanDetailView: View {
                         }
                         generalNotesSection(plan, allBlocks: blocks)
                     }
-                    .padding(24)
-                    .frame(maxWidth: 820, alignment: .leading)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 36)
+                    .padding(.vertical, 28)
+                    .frame(maxWidth: 740, alignment: .leading)
+                    .frame(maxWidth: .infinity, alignment: .center)
                 }
-                .background(Color(nsColor: .textBackgroundColor))
+                .background(RedPenTheme.canvasBg)
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     unsentBar(plan)
                 }
@@ -297,19 +299,29 @@ struct PlanDetailView: View {
 
     private func header(_ plan: PlanView) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 8) {
-                Text(plan.title).font(.title2.weight(.semibold))
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Text(plan.title)
+                    .font(.system(.title, design: .serif).weight(.semibold))
                 Text("rev \(plan.revision)")
                     .font(.caption.monospaced())
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .background(.quaternary, in: Capsule())
-                Label(plan.status.title, systemImage: plan.status.symbol)
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(plan.status.tint)
+                    .foregroundStyle(.secondary)
                     .padding(.horizontal, 7)
                     .padding(.vertical, 2)
-                    .background(plan.status.tint.opacity(0.12), in: Capsule())
+                    .background(RedPenTheme.surfaceSubtle, in: Capsule())
+                    .overlay(Capsule().strokeBorder(RedPenTheme.hairline, lineWidth: 0.5))
+                HStack(spacing: 5) {
+                    if plan.status == .reviewing {
+                        Circle().fill(RedPenTheme.vermilion).frame(width: 6, height: 6)
+                    } else {
+                        Image(systemName: plan.status.symbol)
+                    }
+                    Text(plan.status.title)
+                }
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(plan.status.tint)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 2.5)
+                .background(plan.status.tint.opacity(0.12), in: Capsule())
                 if plan.pendingRound {
                     Text("Round waiting for agent")
                         .font(.caption)
@@ -370,12 +382,14 @@ struct PlanDetailView: View {
         let attached = notesFor(block: block, in: plan, allBlocks: allBlocks)
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .top, spacing: 8) {
-                SelectablePlanBlock(markdown: block.markdown) { text in
+                SelectablePlanBlock(markdown: block.markdown) { text, rect in
                     if !text.isEmpty {
                         selectedBlockId = block.id
                         selectedText = text
+                        selectedRect = rect
                     } else if selectedBlockId == block.id {
                         selectedText = ""
+                        selectedRect = .zero
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -400,55 +414,74 @@ struct PlanDetailView: View {
             }
             .padding(8)
             .background(
-                composingBlockId == block.id ? Color.accentColor.opacity(0.06) : Color.clear,
+                composingBlockId == block.id ? RedPenTheme.vermilionSoft : Color.clear,
                 in: RoundedRectangle(cornerRadius: 8)
             )
-
-            // Plannotator-style action bar for highlighted text in this block.
-            if selectedBlockId == block.id && !selectedText.isEmpty && composingBlockId != block.id {
-                HStack(spacing: 8) {
-                    Text("“\(selectedText.prefix(60))\(selectedText.count > 60 ? "…" : "")”")
-                        .font(.caption.italic())
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                    Spacer()
-                    Button("Comment", systemImage: "text.bubble") {
-                        composingGeneral = false
-                        composingBlockId = block.id
-                        composingQuote = selectedText
-                        composingSuggesting = false
-                        draftInk = .consider
-                        draftBody = ""
-                        draftSuggestion = ""
-                    }
-                    .controlSize(.small)
-                    Button("Suggest Change", systemImage: "pencil.line") {
-                        composingGeneral = false
-                        composingBlockId = block.id
-                        composingQuote = selectedText
-                        composingSuggesting = true
-                        draftInk = .consider
-                        draftBody = ""
-                        draftSuggestion = selectedText
-                    }
-                    .controlSize(.small)
-                    .buttonStyle(.borderedProminent)
-                    Button("Delete Text", systemImage: "strikethrough") {
-                        let quote = selectedText
-                        selectedText = ""
-                        Task {
-                            await model.addPlanNote(
-                                quote: quote, line: block.startLine, ink: .wrong,
-                                body: "Delete this.", suggestion: "")
-                        }
-                    }
-                    .controlSize(.small)
+            .overlay(alignment: .topLeading) {
+                if selectedBlockId == block.id && !selectedText.isEmpty && composingBlockId != block.id {
+                    FloatingSelectionBar(
+                        actions: [
+                            SelectionAction(id: "copy", symbol: "doc.on.doc", help: "Copy selection") {
+                                copy(selectedText)
+                                selectedText = ""
+                            },
+                            SelectionAction(
+                                id: "delete", symbol: "trash", help: "Mark for deletion",
+                                tint: RedPenTheme.vermilion, dividerBefore: true
+                            ) {
+                                let quote = selectedText
+                                selectedText = ""
+                                Task {
+                                    await model.addPlanNote(
+                                        quote: quote, line: block.startLine, ink: .wrong,
+                                        body: "Delete this.", suggestion: "")
+                                }
+                            },
+                            SelectionAction(
+                                id: "comment", symbol: "text.bubble", help: "Comment on selection",
+                                tint: RedPenTheme.tourInk
+                            ) {
+                                composingGeneral = false
+                                composingBlockId = block.id
+                                composingQuote = selectedText
+                                composingSuggesting = false
+                                draftInk = .consider
+                                draftBody = ""
+                                draftSuggestion = ""
+                            },
+                            SelectionAction(
+                                id: "suggest", symbol: "bolt.fill", help: "Suggest replacement",
+                                tint: RedPenTheme.tourInk
+                            ) {
+                                composingGeneral = false
+                                composingBlockId = block.id
+                                composingQuote = selectedText
+                                composingSuggesting = true
+                                draftInk = .consider
+                                draftBody = ""
+                                draftSuggestion = selectedText
+                            },
+                            SelectionAction(
+                                id: "approve", symbol: "hand.thumbsup.fill", help: "Looks good",
+                                tint: RedPenTheme.ok
+                            ) {
+                                let quote = selectedText
+                                selectedText = ""
+                                Task {
+                                    await model.addPlanNote(
+                                        quote: quote, line: block.startLine, ink: .note,
+                                        body: "Looks good.", suggestion: nil)
+                                }
+                            },
+                        ],
+                        onDismiss: { selectedText = "" }
+                    )
+                    .fixedSize()
+                    .offset(x: max(8, selectedRect.midX - 96), y: max(-42, selectedRect.minY - 38))
+                    .transition(.opacity.combined(with: .scale(scale: 0.96)))
                 }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .background(Color.accentColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
-                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.accentColor.opacity(0.25)))
             }
+            .zIndex(selectedBlockId == block.id && !selectedText.isEmpty ? 20 : 0)
 
             if composingBlockId == block.id {
                 noteComposer(quote: composingQuote ?? block.quote, line: block.startLine) {
@@ -547,7 +580,11 @@ struct PlanDetailView: View {
 
     private func planNoteCard(_ note: PlanNote, in plan: PlanView) -> some View {
         let replies = plan.notes.filter { $0.replyTo == note.id }
-        let accent = Color(nsColor: note.ink.color)
+        let accent: Color = if note.ink == .note {
+            note.by == "you" ? RedPenTheme.vermilion : RedPenTheme.forgeInk
+        } else {
+            Color(nsColor: note.ink.color)
+        }
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
                 Image(systemName: note.ink.symbol).foregroundStyle(accent)
@@ -591,20 +628,20 @@ struct PlanDetailView: View {
                         Text(verbatim: "− \(quote)")
                             .font(.callout.monospaced())
                             .strikethrough(suggestion.isEmpty)
-                            .foregroundStyle(.red)
+                            .foregroundStyle(RedPenTheme.diffDelText)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(.red.opacity(0.08), in: RoundedRectangle(cornerRadius: 4))
+                            .background(Color(nsColor: RedPenTheme.nsDiffDelBg), in: RoundedRectangle(cornerRadius: 4))
                     }
                     if !suggestion.isEmpty {
                         Text(verbatim: "+ \(suggestion)")
                             .font(.callout.monospaced())
-                            .foregroundStyle(.green)
+                            .foregroundStyle(RedPenTheme.diffAddText)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(.green.opacity(0.08), in: RoundedRectangle(cornerRadius: 4))
+                            .background(Color(nsColor: RedPenTheme.nsDiffAddBg), in: RoundedRectangle(cornerRadius: 4))
                     }
                 }
             }
@@ -623,15 +660,17 @@ struct PlanDetailView: View {
                             }
                             Task { await model.answerPlanOptions(noteId: note.id, selected: next) }
                         } label: {
-                            HStack(spacing: 4) {
-                                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                            HStack(spacing: 5) {
+                                Image(systemName: selected ? "checkmark" : "circle")
+                                    .font(.system(size: 10, weight: .bold))
                                 Text(option)
                             }
-                            .font(.callout)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 4)
-                            .background(selected ? Color.accentColor.opacity(0.18) : Color(nsColor: .controlBackgroundColor), in: Capsule())
-                            .overlay(Capsule().strokeBorder(selected ? Color.accentColor : Color.secondary.opacity(0.3)))
+                            .font(.callout.weight(selected ? .semibold : .regular))
+                            .foregroundStyle(selected ? Color.white : Color.primary)
+                            .padding(.horizontal, 11)
+                            .padding(.vertical, 4.5)
+                            .background(selected ? RedPenTheme.vermilion : RedPenTheme.canvasBg, in: Capsule())
+                            .overlay(Capsule().strokeBorder(selected ? RedPenTheme.vermilion : RedPenTheme.hairline, lineWidth: 1))
                         }
                         .buttonStyle(.plain)
                     }
@@ -781,7 +820,7 @@ private struct PlanRoundAsk: Hashable {
 /// plan to comment, suggest a replacement, or delete it.
 struct SelectablePlanBlock: NSViewRepresentable {
     let markdown: String
-    let onSelect: (String) -> Void
+    let onSelect: (String, CGRect) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(onSelect: onSelect) }
 
@@ -790,6 +829,10 @@ struct SelectablePlanBlock: NSViewRepresentable {
         view.isEditable = false
         view.isSelectable = true
         view.drawsBackground = false
+        view.selectedTextAttributes = [
+            .backgroundColor: RedPenTheme.nsHighlightBg,
+            .foregroundColor: NSColor.labelColor,
+        ]
         view.textContainerInset = .zero
         view.textContainer?.lineFragmentPadding = 0
         view.textContainer?.widthTracksTextView = true
@@ -818,18 +861,23 @@ struct SelectablePlanBlock: NSViewRepresentable {
     }
 
     @MainActor final class Coordinator: NSObject, NSTextViewDelegate {
-        var onSelect: (String) -> Void
-        init(onSelect: @escaping (String) -> Void) { self.onSelect = onSelect }
+        var onSelect: (String, CGRect) -> Void
+        init(onSelect: @escaping (String, CGRect) -> Void) { self.onSelect = onSelect }
 
         func textViewDidChangeSelection(_ notification: Notification) {
             guard let tv = notification.object as? NSTextView else { return }
             let range = tv.selectedRange()
             guard range.length > 0 else {
-                onSelect("")
+                onSelect("", .zero)
                 return
             }
             let text = (tv.string as NSString).substring(with: range).trimmingCharacters(in: .whitespacesAndNewlines)
-            onSelect(text)
+            var rect = CGRect.zero
+            if let lm = tv.layoutManager, let tc = tv.textContainer {
+                let glyphRange = lm.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+                rect = lm.boundingRect(forGlyphRange: glyphRange, in: tc)
+            }
+            onSelect(text, rect)
         }
     }
 }

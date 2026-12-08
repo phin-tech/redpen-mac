@@ -17,7 +17,8 @@ struct TourPanel: View {
                 List(selection: $current) {
                     Section {
                         VStack(alignment: .leading, spacing: 6) {
-                            Text(tour.title).font(.title3).fontWeight(.semibold)
+                            Text(tour.title)
+                                .font(.system(.title3, design: .serif).weight(.semibold))
                             Text(markdown(tour.summary)).foregroundStyle(.secondary)
                             Text("By \(tour.by)").font(.caption).foregroundStyle(.tertiary)
                         }
@@ -28,18 +29,22 @@ struct TourPanel: View {
                                 .selectionDisabled()
                         }
                         ForEach(tour.watchOut, id: \.self) { warning in
-                            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            HStack(alignment: .firstTextBaseline, spacing: 8) {
                                 Image(systemName: "exclamationmark.triangle.fill")
                                     .symbolRenderingMode(.monochrome)
-                                    .foregroundStyle(Color.orange)
+                                    .foregroundStyle(RedPenTheme.tourInk)
                                 Text(markdown(warning))
                                     .font(.callout)
                             }
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 8)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 9)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(Color.orange.opacity(0.10), in: .rect(cornerRadius: 6))
-                            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.orange.opacity(0.25)))
+                            .background(RedPenTheme.tourTint, in: .rect(cornerRadius: 6))
+                            .overlay(alignment: .leading) {
+                                UnevenRoundedRectangle(topLeadingRadius: 6, bottomLeadingRadius: 6)
+                                    .fill(RedPenTheme.tourInk)
+                                    .frame(width: 3)
+                            }
                             .selectionDisabled()
                         }
                     }

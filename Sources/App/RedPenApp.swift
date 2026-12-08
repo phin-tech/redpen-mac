@@ -27,7 +27,9 @@ struct RedPenApp: App {
 
         // Shown once at a first launch with no Accounts, and from the Help menu (`Welcome.swift`).
         Window("Welcome to Red Pen", id: "welcome") {
-            WelcomeView(model: model).background(HiddenWhenDriving())
+            WelcomeView(model: model)
+                .tint(RedPenTheme.vermilion)
+                .background(HiddenWhenDriving())
         }
         .windowResizability(.contentSize)
         // Help › Welcome to Red Pen opens it; the Window menu needn't list it too.

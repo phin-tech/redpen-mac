@@ -166,6 +166,7 @@ enum NoteAction {
     var moves = 0
     /// The text selected across lines (`DiffSelection.swift`), and the drag making it.
     var textSelection: TextSelection?
+    let selectionBar = SelectionBarHost()
     var dragging = false
     var lastDrag: NSEvent?
     var scrollTimer: Timer?
@@ -183,7 +184,7 @@ enum NoteAction {
         table.intercellSpacing = .zero
         table.style = .plain
         table.allowsMultipleSelection = true
-        table.backgroundColor = .textBackgroundColor
+        table.backgroundColor = RedPenTheme.nsCanvasBg
         table.columnAutoresizingStyle = .noColumnAutoresizing
         table.dataSource = self
         table.delegate = self
@@ -772,6 +773,7 @@ enum NoteAction {
             let cell = reuse(LineCell.self, "line")
             cell.pair = nil
             cell.line = line
+            cell.gutterMark = gutterMark(after: row)
             cell.selection = selected(in: row)
             return cell
         case .pair(_, let old, let new):
@@ -780,6 +782,7 @@ enum NoteAction {
             cell.half = half
             cell.selectionSide = textSide
             cell.pair = (old, new)
+            cell.gutterMark = gutterMark(after: row)
             cell.selection = selected(in: row)
             return cell
         case .fold(_, let lines):
@@ -836,17 +839,19 @@ enum NoteAction {
         return max(Metrics.splitGutter, min(cardLeft(oldSide: false), room))
     }
 
-    /// Where `row` sits inside a contiguous inline thread (root + replies, or Forge comment + answers),
-    /// so `NoteCell` stitches them into one continuous card with hairline dividers.
+    /// Replies and Forge answers are indented as nested sub-cards, so each card keeps its own clean frame.
     private func threadPosition(at row: Int) -> NoteCell.ThreadPosition {
-        guard let current = threadRoot(at: row) else { return .standalone }
-        let sameAbove = row > 0 && threadRoot(at: row - 1) == current
-        let sameBelow = row + 1 < rows.count && threadRoot(at: row + 1) == current
-        switch (sameAbove, sameBelow) {
-        case (false, false): return .standalone
-        case (false, true): return .top
-        case (true, true): return .middle
-        case (true, false): return .bottom
+        .standalone
+    }
+
+    /// The accent colour for a line's left gutter tick when a note, comment or tour stop sits immediately beneath it.
+    private func gutterMark(after row: Int) -> NSColor? {
+        switch rows[safe: row + 1] {
+        case .note(let note): note.kind == .house ? RedPenTheme.nsHouseInk : RedPenTheme.nsVermilion
+        case .comment: RedPenTheme.nsForgeInk
+        case .stop: RedPenTheme.nsTourInk
+        case .house: RedPenTheme.nsHouseInk
+        default: nil
         }
     }
 
@@ -1036,8 +1041,8 @@ final class DiffTable: NSTableView {
 /// highlight, which would hide selected text and the diff's own colours.
 final class DiffRowView: NSTableRowView {
     override func drawSelection(in dirtyRect: NSRect) {
-        let accent = NSColor.controlAccentColor
-        accent.withAlphaComponent(isEmphasized ? 0.12 : 0.06).setFill()
+        let accent = RedPenTheme.nsVermilion
+        accent.withAlphaComponent(isEmphasized ? 0.11 : 0.05).setFill()
         bounds.fill(using: .sourceOver)
         (isEmphasized ? accent : NSColor.tertiaryLabelColor).setFill()
         NSRect(x: 0, y: 0, width: 3, height: bounds.height).fill()
@@ -1049,6 +1054,7 @@ final class DiffRowView: NSTableRowView {
 
 final class LineCell: NSView {
     var line: DiffLine? { didSet { needsDisplay = true; setAccessibilityLabel(line?.text) } }
+    var gutterMark: NSColor? { didSet { if oldValue != gutterMark { needsDisplay = true } } }
     /// Side by side: the old line on the left and the new on the right, either missing where nothing's beside it.
     var pair: (old: DiffLine?, new: DiffLine?)? {
         didSet {
@@ -1149,33 +1155,42 @@ final class LineCell: NSView {
         guard let line else { return }
         Self.draw(line, in: bounds, numbers: [(line.old, 40 * Metrics.scale), (line.new, 82 * Metrics.scale)],
                   textX: Self.textX, side: nil,
-                  selection: selection, focused: focused)
+                  selection: selection, focused: focused, gutterMark: gutterMark)
     }
 
     /// Draws `line` in `rect`: its colour by kind, its numbers right-aligned at the points given, its mark, its text
     /// from `textX`, and what's selected of it. Side by side, a half with no line is shaded, as nothing's there.
     private static func draw(
         _ line: DiffLine?, in rect: NSRect, numbers: [(UInt32?, CGFloat)], textX: CGFloat, side: DiffSide?,
-        selection: (Range<Int>, throughEnd: Bool)?, focused: Bool
+        selection: (Range<Int>, throughEnd: Bool)?, focused: Bool, gutterMark: NSColor? = nil
     ) {
         guard let line else {
             NSColor.quaternaryLabelColor.withAlphaComponent(0.06).setFill()
             rect.fill(using: .sourceOver)
             return
         }
-        // Side by side, an unchanged line is plain on both sides, and a change is coloured on its own side.
+        // Desaturated sage and dusty-rose tints so deletions never clash with Red Pen vermilion marks.
         let background: NSColor? = switch line.kind {
-        case .added: .systemGreen.withAlphaComponent(0.14)
-        case .removed: .systemRed.withAlphaComponent(0.13)
-        case .hunk: .systemBlue.withAlphaComponent(0.08)
+        case .added: RedPenTheme.nsDiffAddBg
+        case .removed: RedPenTheme.nsDiffDelBg
+        case .hunk: RedPenTheme.nsDiffHunkBg
         case .context: nil
         }
         if let background {
             background.setFill()
             rect.fill(using: .sourceOver)
         }
+        if let gutterMark {
+            gutterMark.setFill()
+            NSRect(x: rect.minX, y: rect.minY, width: 3.5, height: rect.height).fill()
+        }
+        let numColor: NSColor = switch line.kind {
+        case .added: RedPenTheme.nsDiffAddText.withAlphaComponent(0.8)
+        case .removed: RedPenTheme.nsDiffDelText.withAlphaComponent(0.8)
+        default: .tertiaryLabelColor
+        }
         let attributes: [NSAttributedString.Key: Any] = [
-            .font: Metrics.font, .foregroundColor: NSColor.tertiaryLabelColor,
+            .font: Metrics.font, .foregroundColor: numColor,
         ]
         for (number, right) in numbers {
             guard let number else { continue }
@@ -1189,7 +1204,7 @@ final class LineCell: NSView {
             let from = CTLineGetOffsetForStringIndex(typeset, range.lowerBound, nil)
             let to = throughEnd ? rect.width - textX
                 : CTLineGetOffsetForStringIndex(typeset, range.upperBound, nil)
-            (focused ? NSColor.selectedTextBackgroundColor : .unemphasizedSelectedTextBackgroundColor).setFill()
+            (focused ? RedPenTheme.nsHighlightBg : NSColor.unemphasizedSelectedTextBackgroundColor).setFill()
             NSRect(x: rect.minX + textX + from, y: 0, width: max(to - from, 0), height: rect.height).fill()
         }
         let mark = switch line.kind {
@@ -1234,9 +1249,9 @@ final class FileCell: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         guard let file else { return }
-        NSColor.windowBackgroundColor.setFill()
+        RedPenTheme.nsChromeBg.setFill()
         bounds.fill()
-        NSColor.separatorColor.setFill()
+        RedPenTheme.nsHairline.setFill()
         NSRect(x: 0, y: 0, width: bounds.width, height: 1).fill()
         NSRect(x: 0, y: bounds.height - 1, width: bounds.width, height: 1).fill()
         let path = NSAttributedString(string: file.path, attributes: [
@@ -1249,13 +1264,13 @@ final class FileCell: NSView {
         let counts = NSMutableAttributedString()
         if file.added > 0 {
             counts.append(NSAttributedString(string: "+\(file.added)", attributes: [
-                .font: Metrics.font, .foregroundColor: NSColor.systemGreen,
+                .font: Metrics.font, .foregroundColor: RedPenTheme.nsDiffAddText,
             ]))
         }
         if file.removed > 0 {
             if counts.length > 0 { counts.append(NSAttributedString(string: "  ", attributes: [.font: Metrics.font])) }
             counts.append(NSAttributedString(string: "−\(file.removed)", attributes: [
-                .font: Metrics.font, .foregroundColor: NSColor.systemRed,
+                .font: Metrics.font, .foregroundColor: RedPenTheme.nsDiffDelText,
             ]))
         }
         if counts.length > 0 {
@@ -1345,8 +1360,8 @@ final class NoteCell: NSView {
                 ]))
             }
         }
-        lines(change.old, mark: "−", color: .systemRed)
-        if !change.new.isEmpty { lines(change.new, mark: "+", color: .systemGreen) }
+        lines(change.old, mark: "−", color: RedPenTheme.nsDiffDelText)
+        if !change.new.isEmpty { lines(change.new, mark: "+", color: RedPenTheme.nsDiffAddText) }
         // The last line's break would add a blank line under the code.
         text.deleteCharacters(in: NSRange(location: text.length - 1, length: 1))
         return text
@@ -1384,26 +1399,25 @@ final class NoteCell: NSView {
         let color: NSColor
         if note.answers != nil {
             heading = "ANSWER"
-            color = .systemPurple
+            color = RedPenTheme.nsVermilion
         } else if isReply {
-            // Give replies distinct author colors so back-and-forth threads scan at a glance.
             heading = note.by == "you" ? "YOU" : note.by.uppercased()
-            color = note.by == "you" ? .controlAccentColor : .systemPurple
+            color = note.by == "you" ? RedPenTheme.nsVermilion : RedPenTheme.nsAgentInk
         } else {
             heading = note.kind.title.uppercased()
-            color = note.kind.color
+            color = note.promoted && note.kind == .note ? RedPenTheme.nsVermilion : note.kind.color
         }
         return Look(heading: heading, tags: tags, body: note.body,
                     color: color, faded: note.resolved,
-                    indent: 0,
+                    indent: (isReply || note.answers != nil) ? Self.replyIndent : 0,
                     change: note.suggestion.map { (note.code, $0) })
     }
 
     static func look(of comment: ForgeComment) -> Look {
         let answering = comment.root != nil && comment.root != comment.id
         return Look(heading: comment.author, tags: [answering ? "reply on the Forge" : "on the Forge"],
-                    body: comment.body, color: answering ? .systemTeal : .systemPurple,
-                    faded: comment.bot, indent: 0)
+                    body: comment.body, color: RedPenTheme.nsForgeInk,
+                    faded: comment.bot, indent: answering ? Self.replyIndent : 0)
     }
 
     static func look(of file: HouseFile) -> Look {
@@ -1422,7 +1436,7 @@ final class NoteCell: NSView {
     static func height(of file: HouseFile, width: CGFloat) -> CGFloat { height(of: look(of: file), width: width) }
 
     static func look(of stop: PinnedStop) -> Look {
-        Look(heading: "TOUR · STOP \(stop.number)", tags: [stop.title], body: stop.body, color: .systemIndigo,
+        Look(heading: "TOUR · STOP \(stop.number)", tags: [stop.title], body: stop.body, color: RedPenTheme.nsTourInk,
              faded: false, upright: true)
     }
 
@@ -1538,20 +1552,22 @@ final class NoteCell: NSView {
     override func draw(_ dirtyRect: NSRect) {
         let card = cardRect
         let shape = Self.cardPath(in: card, roundTop: position.roundTop, roundBottom: position.roundBottom)
-        NSColor.controlBackgroundColor.setFill()
+        // Editorial proofmark card: warm tinted surface, crisp 3pt left ink bar, and a quiet hairline border.
+        RedPenTheme.nsCanvasBg.setFill()
         shape.fill()
-        look.color.withAlphaComponent(0.08).setFill()
+        look.color.withAlphaComponent(0.06).setFill()
         shape.fill()
         NSGraphicsContext.saveGraphicsState()
         shape.addClip()
         look.color.setFill()
-        NSRect(x: card.minX, y: card.minY, width: 4, height: card.height).fill()
+        NSRect(x: card.minX, y: card.minY, width: 3.5, height: card.height).fill()
         NSGraphicsContext.restoreGraphicsState()
-        look.color.withAlphaComponent(0.45).setStroke()
+        RedPenTheme.nsHairline.setStroke()
+        shape.lineWidth = 0.75
         shape.stroke()
         if position.joinsAbove {
-            NSColor.separatorColor.setFill()
-            NSRect(x: card.minX + 4, y: card.minY, width: max(0, card.width - 4), height: 1).fill()
+            RedPenTheme.nsHairline.setFill()
+            NSRect(x: card.minX + 3.5, y: card.minY, width: max(0, card.width - 3.5), height: 1).fill()
         }
         // Match `height(of:width:)`'s exact text width so the last word never clips at the right edge.
         var textRect = NSRect(

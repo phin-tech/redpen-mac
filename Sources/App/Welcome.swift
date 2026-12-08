@@ -13,13 +13,31 @@ struct WelcomeView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("Welcome to Red Pen").font(.largeTitle.weight(.semibold))
+            HStack(alignment: .top, spacing: 16) {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("STEP \(step + 1) OF \(Self.steps.count) · \(Self.steps[step].uppercased())")
+                        .font(.caption.weight(.semibold))
+                        .tracking(0.8)
+                        .foregroundStyle(RedPenTheme.vermilion)
+                    Text("Welcome to Red Pen")
+                        .font(.system(.largeTitle, design: .serif).weight(.semibold))
+                }
                 Spacer()
-                Text(Self.steps[step]).font(.headline).foregroundStyle(.secondary)
+                ZStack {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(RedPenTheme.vermilionTint)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .strokeBorder(RedPenTheme.vermilionBorder, lineWidth: 1)
+                        )
+                    Image(systemName: "pencil.line")
+                        .font(.system(size: 20, weight: .semibold))
+                        .foregroundStyle(RedPenTheme.vermilion)
+                }
+                .frame(width: 46, height: 46)
             }
             .padding([.horizontal, .top], 28)
-            .padding(.bottom, 16)
+            .padding(.bottom, 18)
             Divider()
             ScrollView {
                 Group {
@@ -37,8 +55,9 @@ struct WelcomeView: View {
             HStack {
                 HStack(spacing: 6) {
                     ForEach(Self.steps.indices, id: \.self) { index in
-                        Circle().fill(index == step ? Color.accentColor : Color.secondary.opacity(0.35))
-                            .frame(width: 7, height: 7)
+                        Capsule()
+                            .fill(index == step ? RedPenTheme.vermilion : Color.secondary.opacity(0.3))
+                            .frame(width: index == step ? 20 : 7, height: 7)
                     }
                 }
                 Spacer()
@@ -48,17 +67,20 @@ struct WelcomeView: View {
                 if step + 1 < Self.steps.count {
                     Button("Continue") { step += 1 }
                         .buttonStyle(.borderedProminent)
+                        .tint(RedPenTheme.vermilion)
                         .keyboardShortcut(.defaultAction)
                 } else {
                     Button("Done") { dismiss() }
                         .buttonStyle(.borderedProminent)
+                        .tint(RedPenTheme.vermilion)
                         .keyboardShortcut(.defaultAction)
                 }
             }
             .padding(.horizontal, 28)
             .padding(.vertical, 16)
         }
-        .frame(width: 620, height: 520)
+        .background(RedPenTheme.canvasBg)
+        .frame(width: 640, height: 540)
         .task { await model.preferences.load() }
         .onReceive(NotificationCenter.default.publisher(for: WelcomeView.goTo)) { note in
             if let at = note.object as? Int, Self.steps.indices.contains(at) { step = at }
@@ -72,28 +94,47 @@ struct WelcomeView: View {
 private struct Term: View {
     let name: String
     let means: String
+    var bar: Color = RedPenTheme.vermilion
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(LocalizedStringKey(name)).fontWeight(.semibold)
-            Text(LocalizedStringKey(means)).foregroundStyle(.secondary)
+        HStack(alignment: .top, spacing: 12) {
+            RoundedRectangle(cornerRadius: 2, style: .continuous)
+                .fill(bar)
+                .frame(width: 3)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(LocalizedStringKey(name)).fontWeight(.semibold)
+                Text(LocalizedStringKey(means)).font(.callout).foregroundStyle(.secondary)
+            }
         }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 11)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RedPenTheme.chromeBg, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(RedPenTheme.hairline, lineWidth: 0.75)
+        )
     }
 }
 
 private struct WelcomeLists: View {
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
+        VStack(alignment: .leading, spacing: 12) {
             Text("Red Pen keeps you on top of pull requests in two lists, from every account you add, on GitHub, "
                  + "Forgejo or Gitea.")
+                .foregroundStyle(.secondary)
+                .padding(.bottom, 4)
             Term(name: "Review Queue",
                  means: "What’s waiting on your review: asked of you by name, or new since you reviewed it. Requests "
-                     + "to a team you’re on are shown apart.")
+                     + "to a team you’re on are shown apart.",
+                 bar: RedPenTheme.vermilion)
             Term(name: "Your Pulls",
                  means: "The ones you opened, by whose move it is: Your Move when changes are asked for, checks fail "
-                     + "or it’s ready to merge, else Waiting on Others. Drafts are kept apart.")
+                     + "or it’s ready to merge, else Waiting on Others. Drafts are kept apart.",
+                 bar: RedPenTheme.tourInk)
             Term(name: "Following",
-                 means: "Repositories you choose to follow, for what asks nothing of you.")
+                 means: "Repositories you choose to follow, for what asks nothing of you.",
+                 bar: RedPenTheme.forgeInk)
         }
     }
 }

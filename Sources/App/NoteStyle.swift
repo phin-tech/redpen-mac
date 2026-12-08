@@ -5,7 +5,7 @@ import SwiftUI
 /// `note_size`, `note_in_ink`). Notes stay blocks under their lines: a table row can't float beside its code without
 /// covering what's under it, so the GPUI app's floating cards aren't offered.
 @MainActor enum NoteWords {
-    static let defaultStyle = NoteStyle(italic: true, font: "app", size: .same, inInk: false)
+    static let defaultStyle = NoteStyle(italic: true, font: "serif", size: .same, inInk: false)
     /// Read by the diff's cards as they're measured and drawn; `Noting.style` keeps it.
     static var style = defaultStyle
 

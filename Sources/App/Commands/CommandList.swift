@@ -467,7 +467,7 @@ enum AppCommands {
         AppCommand(id: "changes.review", name: "Review…", place: MenuPlace(spot: .changes, section: 3),
                    key: CommandKey(key: .return), keywords: ["post", "submit", "approve", "round", "agent", "poll", "plan"],
                    title: { ($0.model.showsLocalChanges || $0.model.showsPlan) ? "Send a Round…" : nil },
-                   isEnabled: { $0.model.showsPullChanges || $0.model.showsLocalChanges || $0.model.showsPlan }) { context in
+                   isEnabled: { $0.pullInList || $0.model.showsPullChanges || $0.model.showsLocalChanges || $0.model.showsPlan }) { context in
             if context.model.showsPlan {
                 context.model.openPlanRound()
             } else if context.model.showsLocalChanges {

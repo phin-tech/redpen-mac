@@ -123,6 +123,7 @@ extension DiffController {
     func selectText(_ selection: TextSelection?) {
         let before = textSelection
         textSelection = selection
+        if selection == nil || dragging { selectionBar.hide() }
         var touched = IndexSet()
         for changed in [before, selection].compactMap({ $0 }) {
             touched.insert(integersIn: changed.start.row...changed.end.row)
@@ -254,5 +255,44 @@ extension DiffController {
         lastDrag = nil
         scrollTimer?.invalidate()
         scrollTimer = nil
+        showSelectionBar()
+    }
+
+    /// Shows the shared `FloatingSelectionBar` directly above the highlighted code in `DiffView`.
+    func showSelectionBar() {
+        guard let selection = textSelection, !selection.isEmpty, selectedText != nil else {
+            selectionBar.hide()
+            return
+        }
+        let startRow = selection.start.row
+        let rowRect = table.rect(ofRow: startRow)
+        let line = selectableLine(startRow)
+        let anchorX = textX(at: startRow) + CGFloat(selection.start.offset) * Metrics.character
+        let anchor = NSRect(x: anchorX, y: rowRect.minY, width: max(80, CGFloat(selection.end.offset - selection.start.offset) * Metrics.character), height: rowRect.height)
+
+        var actions: [SelectionAction] = [
+            SelectionAction(id: "copy", symbol: "doc.on.doc", help: "Copy selected code") { [weak self] in
+                self?.copyText()
+                self?.selectText(nil)
+            },
+            SelectionAction(id: "note", symbol: "text.bubble", help: "Add note on this line", tint: RedPenTheme.vermilion, dividerBefore: true) { [weak self] in
+                guard let self else { return }
+                let row = selection.end.row
+                self.selectText(nil)
+                self.compose(at: row)
+            },
+        ]
+        if notes.canSuggest, line?.new != nil {
+            actions.append(SelectionAction(id: "suggest", symbol: "bolt.fill", help: "Suggest a change", tint: RedPenTheme.tourInk) { [weak self] in
+                guard let self else { return }
+                let row = selection.end.row
+                self.selectText(nil)
+                self.table.selectRowIndexes([row], byExtendingSelection: false)
+                self.compose(.line, suggesting: true)
+            })
+        }
+        selectionBar.show(in: table, above: anchor, visible: table.visibleRect, actions: actions) { [weak self] in
+            self?.selectText(nil)
+        }
     }
 }

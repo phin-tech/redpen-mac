@@ -7,12 +7,13 @@ struct FileTree: View {
     var body: some View {
         let files = model.changes?.files ?? []
         let viewed = model.changes?.viewed ?? []
+        let notedPaths = Set((model.changes?.notes ?? []).filter { !$0.resolved }.map(\.path))
         let folders = Dictionary(grouping: files) { folder(of: $0.path) }
         List(selection: $model.jumpToFile) {
             ForEach(folders.keys.sorted(), id: \.self) { name in
                 Section(name.isEmpty ? "Top Level" : name) {
                     ForEach(folders[name] ?? [], id: \.path) { file in
-                        FileRow(file: file, viewed: viewed.contains(file.path)) {
+                        FileRow(file: file, viewed: viewed.contains(file.path), hasNotes: notedPaths.contains(file.path)) {
                             Task { await model.toggleViewed(file.path) }
                         }
                         .tag(file.path)
@@ -30,6 +31,8 @@ struct FileTree: View {
             }
         }
         .listStyle(.inset)
+        .scrollContentBackground(.hidden)
+        .background(RedPenTheme.chromeBg)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if !files.isEmpty {
                 // Of the files shown: only what's new may leave out some marked Viewed.
@@ -42,6 +45,7 @@ struct FileTree: View {
 struct FileRow: View {
     let file: DiffFile
     let viewed: Bool
+    var hasNotes = false
     let toggle: () -> Void
 
     var body: some View {
@@ -53,13 +57,20 @@ struct FileRow: View {
             Text(URL(filePath: file.path).lastPathComponent)
                 .lineLimit(1)
                 .truncationMode(.middle)
+                .strikethrough(viewed, color: .secondary.opacity(0.6))
                 .foregroundStyle(viewed ? .secondary : .primary)
             Spacer(minLength: 4)
+            if hasNotes {
+                Circle()
+                    .fill(RedPenTheme.vermilion)
+                    .frame(width: 6, height: 6)
+                    .help("Has open review notes")
+            }
             if file.added > 0 {
-                Text("+\(file.added)").foregroundStyle(.green).monospacedDigit()
+                Text("+\(file.added)").foregroundStyle(RedPenTheme.diffAddText).monospacedDigit()
             }
             if file.removed > 0 {
-                Text("−\(file.removed)").foregroundStyle(.red).monospacedDigit()
+                Text("−\(file.removed)").foregroundStyle(RedPenTheme.diffDelText).monospacedDigit()
             }
         }
         .font(.callout)
@@ -74,6 +85,7 @@ struct ViewedCount: View {
         HStack(spacing: 8) {
             ProgressView(value: Double(viewed), total: Double(max(of, 1)))
                 .progressViewStyle(.linear)
+                .tint(RedPenTheme.vermilion)
                 .frame(maxWidth: 72)
             Text("\(viewed) of \(of) viewed")
                 .font(.callout)
@@ -118,13 +130,6 @@ struct ChangesPane: View {
         }
         .task { await model.loadNoteStyle() }
         .task(id: HouseAsk(changes)) { await model.showHouseFiles() }
-        .inspector(isPresented: $model.showsTour) {
-            TourPanel(tour: changes.tour,
-                      threads: changes.subject.pull == nil ? nil : TourThreads(model: model, changes: changes)) {
-                model.go(to: $0)
-            }
-                .inspectorColumnWidth(min: 280, ideal: 340, max: 520)
-        }
         .sheet(isPresented: Bindable(model.agent.validating).asking) {
             ValidateSheet(model: model, changes: changes, validating: model.agent.validating, setup: model.agent.setup)
         }
@@ -164,17 +169,42 @@ struct PullToolbar: ToolbarContent {
         ToolbarItem(placement: .principal) { PullShowingPicker(model: model) }
         ToolbarItemGroup {
             PullToolbarItem(model: model) {
-                // The same items whatever's shown, each dimmed by its command when it doesn't apply.
-                CommandButton(id: "changes.review", model: model, symbol: "text.badge.checkmark")
-                    .help("Post your review, with the notes added to it (⌘Return)")
                 CommandButton(id: "checks.again", model: model, symbol: "arrow.clockwise.circle")
                     .help("Ask the Forge for the checks again")
                 CommandButton(id: "pull.open-browser", model: model)
                 PullShareLink(model: model)
-                TourInspectorToggle(model: model)
-                AgentInspectorToggle(model: model)
+                UnifiedInspectorToggle(model: model)
             }
         }
+        ToolbarItem(placement: .primaryAction) {
+            PullToolbarItem(model: model) {
+                SubmitReviewToolbarButton(model: model)
+            }
+        }
+    }
+}
+
+/// Primary vermilion Review CTA in the toolbar, available on every PR view (Description, Changes, Checks),
+/// using native `.borderedProminent` styling so it never bleeds out of macOS's glass toolbar capsule.
+private struct SubmitReviewToolbarButton: View {
+    let model: AppModel
+
+    var body: some View {
+        let enabled = model.pull != nil && model.destination?.isLocal != true && model.destination?.isPlan != true
+        let count = model.showsPullChanges
+            ? (model.changes?.notes.filter { $0.promoted && !$0.posted && !$0.resolved && $0.answers == nil }.count ?? 0)
+            : 0
+        Button {
+            AppCommands.run("changes.review", model)
+        } label: {
+            Label(count > 0 ? "Review (\(count))" : "Review", systemImage: "pencil.line")
+        }
+        .buttonStyle(.borderedProminent)
+        .tint(RedPenTheme.vermilion)
+        .disabled(!enabled)
+        .help(count > 0
+              ? "Post your review with \(count) queued \(count == 1 ? "note" : "notes") (⌘Return)"
+              : "Post your review or approve (⌘Return)")
     }
 }
 
@@ -202,20 +232,39 @@ private struct PullToolbarItem<Content: View>: View {
     }
 }
 
-/// Toggles the Tour inspector panel from the Pull Request toolbar (enabled while viewing Changes).
-private struct TourInspectorToggle: View {
+/// Single toggle for the unified right inspector (`Tour | Agent`), with a static label so the toolbar never shifts.
+private struct UnifiedInspectorToggle: View {
     let model: AppModel
 
     var body: some View {
-        let hasTour = model.showsPullChanges && model.changes?.tour != nil
+        let tourEligible = (model.showsPullChanges || model.showsLocalChanges) && model.changes != nil
+        let isOpen = model.agent.shown || (model.showsTour && tourEligible)
+        let busy = model.agent.isBusy(for: model.pull?.agentTopic)
+            || model.agent.specialists.topic != nil
+            || !model.agent.validating.running.isEmpty
         Toggle(isOn: Binding(
-            get: { model.showsTour && model.showsPullChanges },
-            set: { _ in AppCommands.run("changes.tour", model) }
+            get: { isOpen },
+            set: { open in
+                if !open {
+                    model.agent.shown = false
+                    model.showsTour = false
+                } else if model.inspectorTab == .tour && tourEligible {
+                    model.showsTour = true
+                } else {
+                    model.agent.shown = true
+                }
+            }
         )) {
-            Label("Tour", systemImage: hasTour ? "map.fill" : "map")
+            HStack(spacing: 4) {
+                if busy {
+                    ProgressView().controlSize(.mini).scaleEffect(0.75)
+                } else {
+                    Image(systemName: "sidebar.right")
+                }
+                Text("Inspector")
+            }
         }
-        .disabled(!model.showsPullChanges)
-        .help("Show or hide the agent’s tour of these changes (⌥⌘I)")
+        .help(busy ? "\(model.agent.agentName) is working… (⌥⌘A)" : "Show or hide the Tour & Agent inspector (⌥⌘A / ⌥⌘I)")
     }
 }
 
@@ -300,6 +349,7 @@ private struct PullShowingPicker: View {
                 ForEach(PullShowing.allCases, id: \.self) { Text($0.title).tag($0) }
             }
             .pickerStyle(.segmented)
+            .fixedSize()
             .help("Show the description (⇧⌘1), the changes (⇧⌘2) or the checks (⌥⌘K)")
         }
     }
@@ -318,11 +368,16 @@ struct PullView: View {
             case .checks: ChecksView(model: model, pull: pull)
             }
         }
-        .onChange(of: model.reviewing.showing, initial: true) { _, showing in
-            model.reviewing.columns = (showing == .changes || model.agent.shown) ? .doubleColumn : .all
+        .task(id: pull.key) {
+            // Pre-download checks as soon as a PR is opened (stays offline during driven runs and examples).
+            guard FetchState.allowed, model.checks.key != pull.key else { return }
+            await model.loadChecks(pull)
         }
         .task(id: PullLoad(key: pull.key, showing: model.reviewing.showing, patchFile: model.reviewing.patchFile)) {
             if model.reviewing.showing == .changes { await model.loadPullChanges(pull) }
+        }
+        .sheet(isPresented: $model.reviewing.composingReview) {
+            ReviewSheet(model: model, pull: pull)
         }
     }
 }
@@ -344,12 +399,11 @@ struct PullChanges: View {
                     ContentUnavailableView("No Changes", systemImage: "checkmark",
                                            description: Text("This pull request changes no files."))
                 } else {
-                    HSplitView {
-                        FileTree(model: model)
-                            .frame(minWidth: 180, idealWidth: 220, maxWidth: 260)
+                    VStack(spacing: 0) {
+                        DiffBannerHeader(model: model, pull: pull, changes: changes)
                         ChangesPane(model: model, changes: changes)
-                            .frame(minWidth: 360)
                     }
+                    .frame(minWidth: 380)
                 }
             } else if model.loading {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -358,8 +412,67 @@ struct PullChanges: View {
                                        description: Text(model.error ?? ""))
             }
         }
-        .sheet(isPresented: $model.reviewing.composingReview) {
-            ReviewSheet(model: model, pull: pull)
+    }
+}
+
+/// Editorial header strip over a pull request's diff: title, branch context, totals, and Unified / Split toggle.
+private struct DiffBannerHeader: View {
+    @Bindable var model: AppModel
+    let pull: PullRow
+    let changes: Changes
+
+    var body: some View {
+        let added = changes.files.reduce(0) { $0 + Int($1.added) }
+        let removed = changes.files.reduce(0) { $0 + Int($1.removed) }
+        HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(pull.title)
+                        .font(.system(size: 14, weight: .semibold))
+                        .lineLimit(1)
+                    Text(verbatim: "\(pull.repo) #\(pull.number)")
+                        .font(.caption.monospaced())
+                        .foregroundStyle(.tertiary)
+                        .lineLimit(1)
+                }
+                HStack(spacing: 6) {
+                    Text(verbatim: "\(pull.author) → \(pull.base)")
+                        .foregroundStyle(.secondary)
+                    Text("·").foregroundStyle(.tertiary)
+                    Text("\(changes.files.count) \(changes.files.count == 1 ? "file" : "files")")
+                        .foregroundStyle(.secondary)
+                    if added > 0 {
+                        Text("+\(added)")
+                            .font(.caption.monospaced())
+                            .foregroundStyle(RedPenTheme.diffAddText)
+                    }
+                    if removed > 0 {
+                        Text("−\(removed)")
+                            .font(.caption.monospaced())
+                            .foregroundStyle(RedPenTheme.diffDelText)
+                    }
+                }
+                .font(.caption)
+                .monospacedDigit()
+            }
+            Spacer(minLength: 12)
+            HStack(spacing: 6) {
+                Button("Unified") { model.diff.split = false }
+                    .buttonStyle(.plain)
+                    .font(.caption.weight(model.diff.split ? .regular : .semibold))
+                    .foregroundStyle(model.diff.split ? .secondary : .primary)
+                Text("|").font(.caption).foregroundStyle(.quaternary)
+                Button("Split") { model.diff.split = true }
+                    .buttonStyle(.plain)
+                    .font(.caption.weight(model.diff.split ? .semibold : .regular))
+                    .foregroundStyle(model.diff.split ? .primary : .secondary)
+            }
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 10)
+        .background(RedPenTheme.canvasBg)
+        .overlay(alignment: .bottom) {
+            Rectangle().fill(RedPenTheme.hairline).frame(height: 1)
         }
     }
 }

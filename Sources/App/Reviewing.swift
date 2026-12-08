@@ -88,14 +88,14 @@ extension NoteInk: CaseIterable {
         }
     }
 
-    /// The design's inks: red for what's wrong, a lighter warning for what could be better, pencil for a note, blue for
-    /// what the team knows.
+    /// The design's inks: vermilion for what's wrong, warm amber for what could be better, pencil for a note, slate-teal
+    /// for what the team knows.
     var color: NSColor {
         switch self {
-        case .wrong: .systemRed
-        case .consider: .systemOrange
+        case .wrong: RedPenTheme.nsVermilion
+        case .consider: RedPenTheme.nsTourInk
         case .note: .secondaryLabelColor
-        case .house: .systemBlue
+        case .house: RedPenTheme.nsHouseInk
         }
     }
 

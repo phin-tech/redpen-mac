@@ -28,14 +28,23 @@ struct SavedSearchesSection: View {
 struct SectionHeading: View {
     let section: QueueSection
 
+    private var needsAttention: Bool {
+        section.kind == .review || section.kind == .yourMove
+    }
+
     var body: some View {
-        if let group = section.group {
-            HStack(spacing: 6) {
+        HStack(spacing: 6) {
+            if needsAttention {
+                Circle()
+                    .fill(RedPenTheme.vermilion)
+                    .frame(width: 6, height: 6)
+            }
+            if let group = section.group {
                 Text(group)
                 Text(section.title).foregroundStyle(.tertiary)
+            } else {
+                Text(section.title)
             }
-        } else {
-            Text(section.title)
         }
     }
 }

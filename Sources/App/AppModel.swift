@@ -85,6 +85,8 @@ final class AppModel {
     var jumpToFile: String?
     var jumpToLine: LinePlace?
     var showsTour = true
+    var inspectorTab: InspectorTab = .agent
+    var leftRailTab: LeftRailTab = .queue
     var reviewing = Reviewing()
     var forge = ForgeActing()
     /// Review a Pull Request… (`Picks.swift`).

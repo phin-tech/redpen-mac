@@ -47,9 +47,27 @@ struct RootView: View {
 // The columns are views of their own, so what they read (the selection, the lists) draws them again and not the
 // window's root, whose toolbar SwiftUI would build again with it.
 
-/// The middle column: the queue's lists, or Local Changes' files.
+/// Which list is shown in the middle column while reviewing a pull request's changes.
+enum LeftRailTab: String, CaseIterable {
+    case queue
+    case files
+}
+
+/// The middle column: the queue's lists, or Local Changes' files. When viewing a pull request's changes, a unified
+/// `Queue | Files` switcher keeps the workspace at 3 panes max so the diff always owns center stage.
 struct QueueColumn: View {
-    let model: AppModel
+    @Bindable var model: AppModel
+
+    private var hasPull: Bool {
+        model.pull != nil
+    }
+
+    private var fileCountLabel: String {
+        if let changes = model.changes, changes.subject.pull == model.selectedPull {
+            return "Files (\(changes.files.count))"
+        }
+        return "Files"
+    }
 
     var body: some View {
         Group {
@@ -58,54 +76,108 @@ struct QueueColumn: View {
             } else if case .plan = model.destination {
                 PlanOutlineColumn(model: model)
             } else if model.loaded || model.error != nil {
-                QueueList(model: model)
+                VStack(spacing: 0) {
+                    if hasPull {
+                        HStack(spacing: 8) {
+                            Picker("Left Rail", selection: Binding(
+                                get: { model.leftRailTab },
+                                set: { tab in
+                                    model.leftRailTab = tab
+                                    if tab == .files && model.reviewing.showing != .changes {
+                                        model.reviewing.showing = .changes
+                                    }
+                                }
+                            )) {
+                                Text("Queue (\(model.visibleSections.reduce(0) { $0 + $1.pulls.count }))")
+                                    .tag(LeftRailTab.queue)
+                                Text(fileCountLabel)
+                                    .tag(LeftRailTab.files)
+                            }
+                            .pickerStyle(.segmented)
+                            .labelsHidden()
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(RedPenTheme.chromeBg)
+                        Divider()
+                    }
+
+                    if hasPull && model.leftRailTab == .files && model.showsPullChanges {
+                        FileTree(model: model)
+                    } else {
+                        QueueList(model: model)
+                    }
+                }
             } else {
                 // The list is made once there are rows, so it measures them at its real width; rows that arrive
                 // in a list made empty keep one line's height.
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .navigationSplitViewColumnWidth(min: 260, ideal: 320, max: 460)
+        .navigationSplitViewColumnWidth(min: 260, ideal: 292, max: 400)
     }
 }
 
-/// The pull request, or Local Changes, with the Agent panel beside it.
+/// The pull request, or Local Changes, with the unified right inspector (`Tour | Agent`) beside it.
 struct DetailColumn: View {
     let model: AppModel
 
-    var body: some View {
-        if case .local = model.destination {
-            ChangesDetail(model: model)
-                .inspector(isPresented: Bindable(model.agent).shown) {
-                    AgentPanel(model: model).inspectorColumnWidth(min: 280, ideal: 340, max: 520)
-                        .environment(\.openURL, OpenURLAction { model.around.handle($0, in: model) })
-                }
-        } else if case .plan = model.destination {
-            PlanDetailView(model: model)
-                .inspector(isPresented: Bindable(model.agent).shown) {
-                    AgentPanel(model: model).inspectorColumnWidth(min: 280, ideal: 340, max: 520)
-                        .environment(\.openURL, OpenURLAction { model.around.handle($0, in: model) })
-                }
-        } else {
-            Group {
-                if let pull = model.pull {
-                    PullView(model: model, pull: pull)
+    private var inspectorShown: Binding<Bool> {
+        Binding(
+            get: {
+                let tourEligible = (model.showsPullChanges || model.showsLocalChanges) && model.changes != nil
+                return model.agent.shown || (model.showsTour && tourEligible)
+            },
+            set: { open in
+                if !open {
+                    model.agent.shown = false
+                    model.showsTour = false
+                } else if model.inspectorTab == .tour && (model.showsPullChanges || model.showsLocalChanges) {
+                    model.showsTour = true
                 } else {
-                    ContentUnavailableView(
-                        "No Pull Request Selected", systemImage: "arrow.triangle.pull",
-                        description: Text("Choose one from the list."))
+                    model.agent.shown = true
                 }
             }
-            // Pull requests kept in tabs (`Tabs.swift`).
-            .frame(minWidth: 380)
-            .safeAreaInset(edge: .top, spacing: 0) { TabStrip(model: model) }
-            .inspector(isPresented: Bindable(model.agent).shown) {
-                AgentPanel(model: model).inspectorColumnWidth(min: 280, ideal: 340, max: 520)
-                    .environment(\.openURL, OpenURLAction { model.around.handle($0, in: model) })
+        )
+    }
+
+    var body: some View {
+        Group {
+            if case .local = model.destination {
+                ChangesDetail(model: model)
+            } else if case .plan = model.destination {
+                PlanDetailView(model: model)
+            } else {
+                Group {
+                    if let pull = model.pull {
+                        PullView(model: model, pull: pull)
+                    } else {
+                        ContentUnavailableView(
+                            "No Pull Request Selected", systemImage: "arrow.triangle.pull",
+                            description: Text("Choose one from the list."))
+                    }
+                }
+                // Pull requests kept in tabs (`Tabs.swift`).
+                .frame(minWidth: 380)
+                .safeAreaInset(edge: .top, spacing: 0) { TabStrip(model: model) }
             }
-            .onChange(of: model.agent.shown) { _, shown in
-                // Step the sidebar aside when the Agent panel opens so the pull request keeps room to read.
-                if shown, model.reviewing.columns == .all {
+        }
+        .inspector(isPresented: inspectorShown) {
+            ReviewInspector(model: model)
+        }
+        .onChange(of: model.agent.shown) { _, shown in
+            if shown {
+                model.inspectorTab = .agent
+                // Step the sidebar aside when the inspector opens so the pull request keeps room to read.
+                if model.reviewing.columns == .all {
+                    model.reviewing.columns = .doubleColumn
+                }
+            }
+        }
+        .onChange(of: model.showsTour) { _, shown in
+            if shown {
+                model.inspectorTab = .tour
+                if model.reviewing.columns == .all {
                     model.reviewing.columns = .doubleColumn
                 }
             }
@@ -159,7 +231,11 @@ struct QueueList: View {
             ForEach(model.visibleSections, id: \.sectionID) { section in
                 Section {
                     ForEach(section.pulls, id: \.key) { pull in
-                        PullRowView(pull: pull)
+                        PullRowView(
+                            pull: pull,
+                            selected: model.selectedPull == pull.key,
+                            receded: section.kind == .waiting || section.kind == .following || section.kind == .drafts
+                        )
                             .tag(pull.key)
                             .swipeActions(edge: .trailing) {
                                 Button("Dismiss", systemImage: "checkmark") { run("pull.dismiss", on: pull) }
@@ -174,6 +250,8 @@ struct QueueList: View {
             }
         }
         .listStyle(.inset)
+        .scrollContentBackground(.hidden)
+        .background(RedPenTheme.chromeBg)
         // A List made with no rows keeps one line's height for rows that arrive later, as a first pick into empty
         // lists does, so it's made again once it has some.
         .id(model.visibleSections.isEmpty)
@@ -285,6 +363,8 @@ extension QueueList {
 
 struct PullRowView: View {
     let pull: PullRow
+    var selected = false
+    var receded = false
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -292,31 +372,49 @@ struct PullRowView: View {
                 if pull.state == .open { CheckMark(state: pull.checks) } else { PullStateMark(state: pull.state) }
             }
             .frame(width: 14)
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 2.5) {
                 HStack(alignment: .firstTextBaseline) {
                     Text(pull.title).fontWeight(.semibold).lineLimit(1)
                     Spacer(minLength: 8)
                     Text(Date(timeIntervalSince1970: TimeInterval(pull.activity)),
                          format: .relative(presentation: .numeric, unitsStyle: .narrow))
-                        .font(.callout).foregroundStyle(.secondary).monospacedDigit().fixedSize()
+                        .font(.caption).foregroundStyle(.tertiary).monospacedDigit().fixedSize()
                 }
-                Text(verbatim: "\(pull.repo) #\(pull.number) · \(pull.author)")
-                    .font(.callout).foregroundStyle(.secondary).lineLimit(1)
+                HStack(spacing: 4) {
+                    Text(pull.repo).lineLimit(1)
+                    Text(verbatim: "#\(pull.number)").font(.caption.monospaced()).foregroundStyle(.tertiary)
+                    Text(verbatim: "· \(pull.author)").lineLimit(1)
+                }
+                .font(.callout)
+                .foregroundStyle(.secondary)
                 HStack(spacing: 6) {
                     Text(pull.reason)
-                        .font(.callout)
-                        .foregroundStyle(pull.changed ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+                        .font(.caption.weight(pull.changed ? .medium : .regular))
+                        .foregroundStyle(pull.changed ? RedPenTheme.vermilion : .secondary)
                         .lineLimit(1)
                         .layoutPriority(1)
                     if pull.findings > 0 {
-                        Text("\(pull.findings) Findings").font(.callout).foregroundStyle(.red).fixedSize()
+                        Text("\(pull.findings) Findings")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(RedPenTheme.vermilion)
+                            .fixedSize()
                     }
                     ForEach(pull.labels.prefix(2), id: \.name) { LabelChip(label: $0) }
                     RowTriage(pull: pull)
                 }
             }
         }
-        .padding(.vertical, 3)
+        .padding(.vertical, 5)
+        .padding(.leading, 6)
+        .overlay(alignment: .leading) {
+            if selected {
+                RoundedRectangle(cornerRadius: 2, style: .continuous)
+                    .fill(RedPenTheme.vermilion)
+                    .frame(width: 3)
+                    .padding(.vertical, 3)
+            }
+        }
+        .opacity(receded && !selected ? 0.78 : 1)
         // A list on the Mac otherwise gives a row the height of one line of text, and the rest is cut off.
         .fixedSize(horizontal: false, vertical: true)
     }

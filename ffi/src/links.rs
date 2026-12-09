@@ -14,7 +14,7 @@ use redpen_core::{link_target, pull_to_pick};
 use crate::{Core, FfiError};
 
 /// This app's scheme, registered in its Info.
-pub const SCHEME: &str = "redpen-native";
+pub const SCHEME: &str = "redpen";
 
 /// What a link opens.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
@@ -93,7 +93,8 @@ impl Core {
     }
 
     fn outside(&self, url: &str) -> Result<RedPenLink, FfiError> {
-        let Some(target) = link_target(url, SCHEME) else {
+        let Some(target) = link_target(url, SCHEME).or_else(|| link_target(url, "redpen-native"))
+        else {
             return Ok(RedPenLink::Nothing {
                 why: format!("{url} isn't a {SCHEME}: link"),
             });
@@ -258,10 +259,12 @@ mod tests {
                 id: "auth-redesign".into(),
             }
         );
+        assert_eq!(read("redpen:new"), RedPenLink::Window);
+        assert_eq!(read("redpen://settings/"), RedPenLink::Settings);
         for refused in [
             "redpen-native:note/1",
             "redpen-native:diff/acme/api/12/a.rs:1",
-            "redpen:new",
+            "https://example.com",
             "redpen-native:pull/nonsense",
         ] {
             assert!(
@@ -322,6 +325,6 @@ mod tests {
             read("https://example.com"),
             RedPenLink::Nothing { .. }
         ));
-        assert_eq!(link_scheme(), "redpen-native");
+        assert_eq!(link_scheme(), "redpen");
     }
 }

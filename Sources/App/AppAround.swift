@@ -262,7 +262,7 @@ final class Around {
         guard register, let hotkey else { return }
         let status = GlobalHotkey.shared.register(hotkey)
         if status == noErr {
-            AppLog.shared.info("the shortcut \(hotkey.said) brings Red Pen Native forward")
+            AppLog.shared.info("the shortcut \(hotkey.said) brings Red Pen forward")
         } else {
             hotkeyProblem = GlobalHotkey.said(status)
             AppLog.shared.warning("the shortcut \(hotkey.said) isn’t free: \(status)")
@@ -509,7 +509,7 @@ private struct AroundTheWindow: ViewModifier {
                 around.openWindow = { openWindow(id: "main") }
                 await around.launch(model)
             }
-            .alert("Red Pen Native quit unexpectedly last time", isPresented: Binding(
+            .alert("Red Pen quit unexpectedly last time", isPresented: Binding(
                 get: { around.crashReport != nil }, set: { if !$0 { around.crashReport = nil } }
             )) {
                 Button("Show Report") { around.showCrashReport() }
@@ -517,7 +517,7 @@ private struct AroundTheWindow: ViewModifier {
             } message: {
                 Text("A report of what happened is in your Logs folder.")
             }
-            .alert("Red Pen Native", isPresented: Binding(
+            .alert("Red Pen", isPresented: Binding(
                 get: { around.notice != nil && around.crashReport == nil }, set: { if !$0 { around.notice = nil } }
             )) {
                 Button("OK", role: .cancel) { around.notice = nil }

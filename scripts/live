@@ -21,7 +21,7 @@ case "$forge" in
     *) echo "github or forgejo" >&2; exit 1 ;;
 esac
 if [[ -n "${REDPEN_NO_BUILD:-}" ]]; then
-    binary="$PWD/build/Build/Products/Release/Red Pen Native.app/Contents/MacOS/Red Pen Native"
+    binary="$PWD/build/Build/Products/Release/Red Pen.app/Contents/MacOS/Red Pen"
 else
     binary="$(scripts/build)"
 fi

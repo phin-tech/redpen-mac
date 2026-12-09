@@ -1,10 +1,10 @@
-# What app-release (`just ship`, `just notarize`, `just release`) knows about Red Pen Native.
-app = "Red Pen Native"
-slug = "redpen-native"
-bundle_id = "tech.phin.redpen.native"
+# What app-release (`just ship`, `just notarize`, `just release`) knows about Red Pen.
+app = "Red Pen"
+slug = "redpen"
+bundle_id = "tech.phin.redpen"
 project = "RedPenMac.xcodeproj"
 scheme = "RedPenMac"
-description = "Native macOS (SwiftUI + AppKit) alternate version of Red Pen for reviewing pull requests"
+description = "Pull requests waiting on your review, and yours waiting on others"
 team_id = "J35P7AJDN7"
 op_item = "op://Development/lc6wrq7lltjd47uue26cdxttzu"
 
@@ -15,5 +15,5 @@ project = "ab5ef8f1-af05-4d58-875d-f0e28832d026"
 environment = "prod"
 
 # Published on apps.phin.tech (Cloudflare R2 `phin-apps` bucket) with its Sparkle appcast at
-# https://apps.phin.tech/redpen-native/appcast.xml.
+# https://apps.phin.tech/redpen/appcast.xml.
 [downloads]

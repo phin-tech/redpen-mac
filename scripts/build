@@ -5,7 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 configuration="${CONFIGURATION:-Release}"
-app="$PWD/build/Build/Products/$configuration/Red Pen Native.app"
+app="$PWD/build/Build/Products/$configuration/Red Pen.app"
 log="$PWD/build/xcodebuild.log"
 mkdir -p build
 rm -rf "$app"
@@ -25,4 +25,4 @@ if ! xcodebuild -project RedPenMac.xcodeproj -scheme RedPenMac -configuration "$
     echo "The build failed; all of it is in $log." >&2
     exit 1
 fi
-echo "$app/Contents/MacOS/Red Pen Native"
+echo "$app/Contents/MacOS/Red Pen"

@@ -254,12 +254,13 @@ enum NoteAction {
         if !cards.isEmpty { table.noteHeightOfRows(withIndexesChanged: cards) }
     }
 
-    /// The column as wide as the longest line, or the view; side by side, each half is.
+    /// The column as wide as the longest line, or the view; side by side, each half fills half the view so both sides
+    /// stay visible together.
     private func fitColumn() {
         let visible = scrollView.contentSize.width
         if look.split {
-            half = max(contentWidth - Metrics.gutter + Metrics.splitGutter, visible / 2)
-            column.width = half * 2
+            half = max(200, (visible / 2).rounded(.down))
+            column.width = max(visible, half * 2)
             for row in Range(table.rows(in: table.visibleRect)) ?? 0..<0 {
                 if let cell = table.view(atColumn: 0, row: row, makeIfNecessary: false) as? LineCell {
                     cell.half = half

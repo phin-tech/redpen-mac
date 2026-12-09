@@ -14,7 +14,7 @@ Red Pen Native lets the user review your local git branch (**Local Changes**) an
 If the `redpen` MCP tools (`open_local`, `wait_for_round`, `open_plan`, `wait_for_plan_review`, …) are not loaded yet:
 
 ```sh
-claude mcp add redpen -- "/Applications/Red Pen Native.app/Contents/Helpers/redpen" mcp
+claude mcp add redpen -- "/Applications/Red Pen.app/Contents/Helpers/redpen" mcp
 ```
 
 Or run `redpen doctor` to verify your CLI link, skills, database, and MCP handshake. To auto-open Claude Code plans on `ExitPlanMode`, run `redpen hook install`.

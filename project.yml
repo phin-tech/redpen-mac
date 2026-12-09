@@ -20,7 +20,7 @@ packages:
   Markdown:
     url: https://github.com/swiftlang/swift-markdown.git
     exactVersion: 0.9.0
-  # In-place updates via https://apps.phin.tech/redpen-native/appcast.xml.
+  # In-place updates via https://apps.phin.tech/redpen/appcast.xml.
   Sparkle:
     url: https://github.com/sparkle-project/Sparkle
     exactVersion: 2.10.0
@@ -61,22 +61,22 @@ targets:
               /usr/bin/codesign --force --sign - -o runtime --timestamp=none "$DST"
             fi
           fi
-    # The Info Xcode makes, with this app's link scheme (`redpen-native:`), icon, and Sparkle feed.
+    # The Info Xcode makes, with this app's link scheme (`redpen:`), icon, and Sparkle feed.
     info:
       path: Generated/Info.plist
       properties:
         CFBundleIconFile: AppIcon
         LSApplicationCategoryType: public.app-category.developer-tools
         SUEnableAutomaticChecks: true
-        SUFeedURL: https://apps.phin.tech/redpen-native/appcast.xml
+        SUFeedURL: https://apps.phin.tech/redpen/appcast.xml
         SUPublicEDKey: 2mirghhdXOaz0RtSlgkR5MOzQxF+QkubzK9tgq8eO8U=
         CFBundleURLTypes:
-          - CFBundleURLName: tech.phin.redpen.native
-            CFBundleURLSchemes: [redpen-native]
+          - CFBundleURLName: tech.phin.redpen
+            CFBundleURLSchemes: [redpen, redpen-native]
     settings:
       base:
-        PRODUCT_NAME: Red Pen Native
-        PRODUCT_BUNDLE_IDENTIFIER: tech.phin.redpen.native
+        PRODUCT_NAME: Red Pen
+        PRODUCT_BUNDLE_IDENTIFIER: tech.phin.redpen
         SWIFT_VERSION: "6.0"
         ENABLE_HARDENED_RUNTIME: YES
         GENERATE_INFOPLIST_FILE: YES

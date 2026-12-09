@@ -469,7 +469,7 @@ private struct DiffBannerHeader: View {
             }
         }
         .padding(.horizontal, 18)
-        .padding(.vertical, 10)
+        .frame(height: 52)
         .background(RedPenTheme.canvasBg)
         .overlay(alignment: .bottom) {
             Rectangle().fill(RedPenTheme.hairline).frame(height: 1)

@@ -97,9 +97,7 @@ struct FetchStatus: ToolbarContent {
     var body: some ToolbarContent {
         ToolbarItemGroup(placement: .navigation) {
             // The step being taken is the window's subtitle, where there's room for its words.
-            if model.fetch.refreshing {
-                ProgressView().controlSize(.small)
-            } else if !model.fetch.problems.isEmpty {
+            if !model.fetch.refreshing && !model.fetch.problems.isEmpty {
                 Button("Couldn’t Refresh", systemImage: "exclamationmark.triangle.fill") { showsProblems.toggle() }
                     .foregroundStyle(.orange)
                     .help("Some Accounts couldn’t be reached")
@@ -114,10 +112,21 @@ struct FetchStatus: ToolbarContent {
                         .frame(maxWidth: 360, alignment: .leading)
                     }
             }
-            Button("Refresh", systemImage: "arrow.clockwise") { Task { await model.refresh() } }
-                .help(model.fetch.last.map { "Refreshed at \($0.formatted(date: .omitted, time: .shortened))" }
-                    ?? "Refresh")
-                .disabled(model.fetch.refreshing)
+            Button {
+                Task { await model.refresh() }
+            } label: {
+                if model.fetch.refreshing {
+                    ProgressView()
+                        .controlSize(.small)
+                        .accessibilityLabel("Refreshing")
+                } else {
+                    Label("Refresh", systemImage: "arrow.clockwise")
+                }
+            }
+            .help(model.fetch.refreshing
+                ? (model.fetch.line ?? "Refreshing…")
+                : (model.fetch.last.map { "Refreshed at \($0.formatted(date: .omitted, time: .shortened))" } ?? "Refresh"))
+            .disabled(model.fetch.refreshing)
         }
     }
 }

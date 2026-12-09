@@ -97,9 +97,12 @@ struct QueueColumn: View {
                             .labelsHidden()
                         }
                         .padding(.horizontal, 12)
-                        .padding(.vertical, 8)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 52)
                         .background(RedPenTheme.chromeBg)
-                        Divider()
+                        .overlay(alignment: .bottom) {
+                            Rectangle().fill(RedPenTheme.hairline).frame(height: 1)
+                        }
                     }
 
                     if hasPull && model.leftRailTab == .files && model.showsPullChanges {

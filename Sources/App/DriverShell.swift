@@ -171,7 +171,7 @@ extension Driver.Probe {
         case "shell-expect-scheme":
             let types = Bundle.main.infoDictionary?["CFBundleURLTypes"] as? [[String: Any]] ?? []
             let schemes = types.flatMap { $0["CFBundleURLSchemes"] as? [String] ?? [] }
-            check(schemes == [linkScheme()], "schemes \(schemes), expected [\(linkScheme())]")
+            check(schemes.contains(linkScheme()), "schemes \(schemes), expected \(linkScheme())")
         default:
             return fail("no step \(word)")
         }

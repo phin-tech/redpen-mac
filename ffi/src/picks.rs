@@ -80,7 +80,7 @@ fn ask_state(account: &Account, repo: &str, number: u64) -> anyhow::Result<PullS
     };
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(30)))
-        .user_agent("Red Pen Native")
+        .user_agent("Red Pen")
         .build()
         .into();
     let json: serde_json::Value = agent

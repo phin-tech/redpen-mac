@@ -103,7 +103,7 @@ enum Guide: String, CaseIterable {
                          + "A mark hides nothing, and the Forge never sees it.", target: "lists", setup: [.select]),
                 Step(title: "Filter, and Keep a Filter",
                      body: "\(key("queue.find")) narrows the lists. \(key("lists.save-search")) keeps what "
-                         + "you’ve typed as a Saved Search, which ⌘1 to ⌘9 and the Go menu jump back to.",
+                         + "you’ve typed as a Saved Search, which ⌃1 to ⌃9 and the Go menu jump back to.",
                      target: "sidebar"),
             ]
         case .local:

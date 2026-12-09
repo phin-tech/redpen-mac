@@ -1,6 +1,13 @@
 import AppKit
 import SwiftUI
 
+/// One item in a selection action's dropdown menu (e.g. picking a profile for Explain).
+struct SelectionMenuItem: Identifiable {
+    let id: String
+    let title: String
+    let run: () -> Void
+}
+
 /// One icon action in the shared floating selection toolbar (`FloatingSelectionBar`).
 struct SelectionAction: Identifiable {
     let id: String
@@ -8,6 +15,7 @@ struct SelectionAction: Identifiable {
     let help: String
     var tint: Color = .primary
     var dividerBefore = false
+    var menuItems: [SelectionMenuItem] = []
     let run: () -> Void
 }
 
@@ -25,7 +33,10 @@ struct FloatingSelectionBar: View {
                         .frame(width: 1, height: 16)
                         .padding(.horizontal, 3)
                 }
-                SelectionBarButton(symbol: action.symbol, tint: action.tint, help: action.help, run: action.run)
+                SelectionBarButton(
+                    symbol: action.symbol, tint: action.tint, help: action.help,
+                    menuItems: action.menuItems, run: action.run
+                )
             }
             Rectangle()
                 .fill(RedPenTheme.hairline)
@@ -48,24 +59,51 @@ private struct SelectionBarButton: View {
     let symbol: String
     let tint: Color
     let help: String
+    var menuItems: [SelectionMenuItem] = []
     let run: () -> Void
     @State private var hovered = false
 
     var body: some View {
-        Button(action: run) {
+        if menuItems.isEmpty {
+            Button(action: run) {
+                iconLabel(hasMenu: false)
+            }
+            .buttonStyle(.plain)
+            .onHover { hovered = $0 }
+            .help(help)
+        } else {
+            Menu {
+                ForEach(menuItems) { item in
+                    Button(item.title, action: item.run)
+                }
+            } label: {
+                iconLabel(hasMenu: true)
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .onHover { hovered = $0 }
+            .help(help)
+        }
+    }
+
+    private func iconLabel(hasMenu: Bool) -> some View {
+        HStack(spacing: 2) {
             Image(systemName: symbol)
                 .font(.system(size: 12.5, weight: .medium))
-                .foregroundStyle(tint)
-                .frame(width: 28, height: 26)
-                .background(
-                    hovered ? Color.primary.opacity(0.09) : Color.clear,
-                    in: RoundedRectangle(cornerRadius: 6, style: .continuous)
-                )
-                .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+            if hasMenu {
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 7.5, weight: .semibold))
+                    .opacity(0.7)
+            }
         }
-        .buttonStyle(.plain)
-        .onHover { hovered = $0 }
-        .help(help)
+        .foregroundStyle(tint)
+        .frame(width: hasMenu ? 36 : 28, height: 26)
+        .background(
+            hovered ? Color.primary.opacity(0.09) : Color.clear,
+            in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+        )
+        .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
     }
 }
 

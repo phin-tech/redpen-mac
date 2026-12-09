@@ -426,6 +426,42 @@ struct PlanDetailView: View {
                                 selectedText = ""
                             },
                             SelectionAction(
+                                id: "explain", symbol: "sparkles", help: "Explain with Agent", tint: .purple,
+                                menuItems: {
+                                    let profiles = NativeState.shared.stored.agentProfiles
+                                    guard !profiles.isEmpty else { return [] }
+                                    let runExplain: (NativeState.AgentProfile?) -> Void = { picked in
+                                        let quote = selectedText
+                                        selectedText = ""
+                                        let quoted = quote.replacingOccurrences(of: "\n", with: "\n> ")
+                                        model.inspectorTab = .agent
+                                        model.agent.shown = true
+                                        model.agent.send(
+                                            "Explain this part of the plan:\n\n> \(quoted)",
+                                            topic: model.agentTopic,
+                                            profile: picked ?? NativeState.shared.profile(for: "explain")
+                                        )
+                                    }
+                                    return [SelectionMenuItem(id: "default", title: "Explain (Default)") { runExplain(nil) }]
+                                        + profiles.map { profile in
+                                            SelectionMenuItem(id: profile.id, title: "Explain with \(profile.name)") {
+                                                runExplain(profile)
+                                            }
+                                        }
+                                }()
+                            ) {
+                                let quote = selectedText
+                                selectedText = ""
+                                let quoted = quote.replacingOccurrences(of: "\n", with: "\n> ")
+                                model.inspectorTab = .agent
+                                model.agent.shown = true
+                                model.agent.send(
+                                    "Explain this part of the plan:\n\n> \(quoted)",
+                                    topic: model.agentTopic,
+                                    profile: NativeState.shared.profile(for: "explain")
+                                )
+                            },
+                            SelectionAction(
                                 id: "delete", symbol: "trash", help: "Mark for deletion",
                                 tint: RedPenTheme.vermilion, dividerBefore: true
                             ) {

@@ -176,7 +176,10 @@ struct ChecksView: View {
                                        description: Text("Nothing has checked this pull request’s head commit."))
             }
         }
-        .task(id: ChecksLoad(key: pull.key, fixture: state.fixture)) { await model.loadChecks(pull) }
+        .task(id: ChecksLoad(key: pull.key, fixture: state.fixture)) {
+            guard model.checks.key != pull.key || state.fixture != nil else { return }
+            await model.loadChecks(pull)
+        }
     }
 }
 

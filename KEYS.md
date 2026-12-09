@@ -27,8 +27,7 @@ is a command's `key` there; add a key by adding it to its command.
 | ⌘⌫, or ⌫ in the list | Dismiss until something happens | not by a drive: the driver's ⌘⌫ reaches no menu item, hidden or in front (its Delete isn't matched to the item's backspace), so this wants a real keystroke |
 | ⌘Z / ⇧⌘Z | Undo / Redo a Snooze or Dismiss | yes (through the undo manager) |
 | ⌥⌘I | View › Show or Hide the Tour (the inspector, and the toolbar's Tour toggle) | yes |
-| ⌥⌘K | Show Checks (⇧⌘3 would follow ⇧⌘1/2, but it's the Mac's screenshot) | `commands` holds it to its item; `expect-command` |
-| ⌘1 … ⌘9 | Go to Saved Search 1 to 9 | `commands` (each Saved Search's slot is a command, `go.search-1`…) |
+| ⌃1 … ⌃9 | Go to Saved Search 1 to 9 | `commands` (each Saved Search's slot is a command, `go.search-1`…) |
 | ⌥⌘S | Save Search… | foreground |
 | Space, Return in the search field | Make a whole filter (`repo:x`) a token | foreground (drive sets the text: `lists-type`) |
 | ⌃⌘S | Show or hide the sidebar | system |
@@ -58,7 +57,7 @@ is a command's `key` there; add a key by adding it to its command.
 | ⌘L / ⌘. | Ask the Agent… / Stop Answering | `commands` holds it to its item |
 | ⌥⌘A, ⌥⌘0 | Show or Hide the Agent; switch its conversation between the pull request and all | `commands` holds it to its item |
 | ⌃⌥⌘1 … ⌃⌥⌘5 | The first five prompts about the selected pull request (Ask) | `commands` holds it to its item |
-| ⇧⌘1 / ⇧⌘2 | Show Description / Changes | `commands` holds it to its item |
+| ⌘1 / ⌘2 / ⌘3 | Show Description / Changes / Checks | `commands` holds it to its item |
 | ⌥⌘N, ⌥⌘E, ⌥⌘P, ⌥⌘⌫ | Add Note, Resolve or Reopen Note, Add to or Leave Out of Review, Delete Note | `commands` holds it to its item |
 | ⌃⌥1 … ⌃⌥4 | Ink: Wrong, Consider, Note, House Note | `commands` holds it to its item |
 | ⌥⌘V | Mark File Viewed | `commands` holds it to its item |

@@ -155,6 +155,14 @@ impl Core {
     }
 }
 
+/// An optional agent/model/effort override for a named profile (e.g. Explain or a slash command).
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct AgentProfileOverride {
+    pub agent: crate::settings::AgentChoice,
+    pub model: Option<String>,
+    pub effort: Option<String>,
+}
+
 #[uniffi::export]
 impl Core {
     /// What's been said about `topic` (`owner/repo#12`; none for all pull requests), to show it again.
@@ -217,10 +225,28 @@ impl Core {
         binary: String,
         listener: Arc<dyn AgentListener>,
     ) -> Result<Arc<AgentSession>, FfiError> {
+        self.start_agent_with_profile(topic, binary, None, listener)
+    }
+
+    /// Starts the agent with an optional profile override (`agent`, `model`, `effort`).
+    pub fn start_agent_with_profile(
+        &self,
+        topic: Option<String>,
+        binary: String,
+        profile: Option<AgentProfileOverride>,
+        listener: Arc<dyn AgentListener>,
+    ) -> Result<Arc<AgentSession>, FfiError> {
         let settings_file = self.folder.join("settings.toml");
         let settings = Settings::load(&settings_file);
-        let kind = settings.agent;
-        let chosen = settings.chosen(kind);
+        let (kind, chosen) = match profile {
+            Some(p) => {
+                let mut chosen = typecase_agent::Chosen::default();
+                chosen.model = p.model;
+                chosen.effort = p.effort;
+                (crate::settings::kind(p.agent), chosen)
+            }
+            None => (settings.agent, settings.chosen(settings.agent)),
+        };
         let acp = settings.acp.as_ref().map(|choice| choice.agent.clone());
         let binary = PathBuf::from(binary);
         let folder = agent_folder()?;

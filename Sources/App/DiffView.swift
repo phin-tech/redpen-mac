@@ -23,6 +23,8 @@ struct DiffView: NSViewRepresentable {
     var toggleSince: () -> Void = {}
     /// Replies, edits, suggestions and Answers (`NotesFinished.swift`).
     var notes = NotesWiring()
+    /// Asks the Agent to explain the selected code, optionally with a specific profile.
+    var explain: (_ text: String, _ path: String?, _ lines: ClosedRange<UInt32>?, _ profile: NativeState.AgentProfile?) -> Void = { _, _, _, _ in }
 
     func makeCoordinator() -> DiffController {
         let controller = DiffController()
@@ -43,6 +45,7 @@ struct DiffView: NSViewRepresentable {
         controller.toggleViewed = toggleViewed
         controller.toggleSince = toggleSince
         controller.notes = notes
+        controller.explain = explain
         controller.show(changes, look: look)
         if composeRequests != controller.composeRequests {
             controller.composeRequests = composeRequests
@@ -175,6 +178,7 @@ enum NoteAction {
     var act: (NoteAction, DiffNote) -> Void = { _, _ in }
     var toggleViewed: (String) -> Void = { _ in }
     var toggleSince: () -> Void = {}
+    var explain: (String, String?, ClosedRange<UInt32>?, NativeState.AgentProfile?) -> Void = { _, _, _, _ in }
 
     override init() {
         super.init()
@@ -545,6 +549,7 @@ enum NoteAction {
             if selectedText != nil, let selection = textSelection,
                (selection.start.row...selection.end.row).contains(row) {
                 _ = add("Copy", #selector(copyTextClicked), false)
+                _ = add("Explain", #selector(explainTextClicked), false)
             }
             _ = add("Add Note", #selector(noteClicked), false).isEnabled = look.oldSideMarks || line.new != nil
             _ = add("Copy Lines", #selector(copyClicked), false)
@@ -552,6 +557,7 @@ enum NoteAction {
             if selectedText != nil, let selection = textSelection,
                (selection.start.row...selection.end.row).contains(row) {
                 _ = add("Copy", #selector(copyTextClicked), false)
+                _ = add("Explain", #selector(explainTextClicked), false)
             }
             _ = add("Add Note", #selector(noteClicked), false).isEnabled =
                 look.oldSideMarks || rows[row].line(on: textSide)?.new != nil
@@ -615,6 +621,7 @@ enum NoteAction {
     }
 
     @objc private func copyTextClicked() { copyText() }
+    @objc private func explainTextClicked() { explainSelection() }
 
     func tableViewSelectionDidChange(_ notification: Notification) {
         let row = table.selectedRow

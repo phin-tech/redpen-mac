@@ -67,6 +67,8 @@ final class AgentThread {
     @ObservationIgnored var hushed = false
     /// When its file was last read, to read it again when something else adds to it (`AgentExtras.swift`).
     @ObservationIgnored var stamp: Int64 = 0
+    /// Which named profile the running session was started with (nil = main agent from settings).
+    @ObservationIgnored var activeProfileId: String?
 
     init(topic: String?) { self.topic = topic }
 
@@ -109,6 +111,7 @@ final class AgentModel {
     let tourThread: TourThreadModel
     /// What starts an agent on a topic; the driver puts a stand-in here to check the panel with no agent.
     var starter: (@Sendable (String?, AgentFeed) async throws -> any AgentTalk)?
+    var profileStarter: (@Sendable (String?, AgentProfileOverride?, AgentFeed) async throws -> any AgentTalk)?
     /// How many agents are kept running at once; the least recently talked to of the idle ones ends first.
     private let kept = 3
     private var uses = 0
@@ -122,6 +125,9 @@ final class AgentModel {
         tourThread = TourThreadModel(engine: engine)
         if let engine, let binary {
             starter = { topic, feed in try await engine.startAgent(topic, binary: binary, feed) }
+            profileStarter = { topic, profile, feed in
+                try await engine.startAgent(topic, binary: binary, profile: profile, feed)
+            }
         }
         guard let engine else { return }
         // Read now, not later, since the menus are made once and don't follow the model: a settings file, read fast.
@@ -183,7 +189,7 @@ final class AgentModel {
 
     /// Sends `text` in the conversation about `topic`, starting its agent if it hasn't been. While it's answering, the
     /// message waits its turn.
-    func send(_ text: String, topic: String?) {
+    func send(_ text: String, topic: String?, profile: NativeState.AgentProfile? = nil) {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, canStart else { return }
         let thread = thread(topic)
@@ -193,18 +199,22 @@ final class AgentModel {
             thread.waiting.append(text)
             return
         }
+        if thread.talk != nil && thread.activeProfileId != profile?.id {
+            end(thread)
+        }
+        thread.activeProfileId = profile?.id
         thread.said.append(.you(text))
         thread.busy = true
         thread.stopping = false
         thread.revision += 1
         activityRevision += 1
-        Task { await deliver(text, in: thread) }
+        Task { await deliver(text, in: thread, profile: profile?.override) }
     }
 
-    private func deliver(_ text: String, in thread: AgentThread) async {
+    private func deliver(_ text: String, in thread: AgentThread, profile: AgentProfileOverride? = nil) async {
         do {
             if thread.talk == nil {
-                try await start(thread)
+                try await start(thread, profile: profile)
             }
             guard let talk = thread.talk else { return }
             try await Self.say(text, to: talk)
@@ -216,11 +226,15 @@ final class AgentModel {
         }
     }
 
-    private func start(_ thread: AgentThread) async throws {
-        guard let starter else { return }
+    private func start(_ thread: AgentThread, profile: AgentProfileOverride? = nil) async throws {
+        guard starter != nil || profileStarter != nil else { return }
         endIdle(keeping: kept - 1, besides: thread)
         let feed = listen(thread)
-        thread.talk = try await starter(thread.topic, feed)
+        if let profile, let profileStarter {
+            thread.talk = try await profileStarter(thread.topic, profile, feed)
+        } else if let starter {
+            thread.talk = try await starter(thread.topic, feed)
+        }
     }
 
     /// Opens the stream the agent's events reach `thread` through, read on the main actor until it ends.
@@ -373,7 +387,8 @@ final class AgentModel {
             aboutAll = false
         }
         shown = true
-        send(prompt.text, topic: topic)
+        let profile = NativeState.shared.profile(for: prompt.command)
+        send(prompt.text, topic: topic, profile: profile)
     }
 
     func focusComposer() {
@@ -432,6 +447,12 @@ extension AppModel {
 extension Engine {
     @concurrent func startAgent(_ topic: String?, binary: String, _ feed: AgentFeed) async throws -> any AgentTalk {
         LiveTalk(try core.startAgent(topic: topic, binary: binary, listener: feed))
+    }
+
+    @concurrent func startAgent(
+        _ topic: String?, binary: String, profile: AgentProfileOverride?, _ feed: AgentFeed
+    ) async throws -> any AgentTalk {
+        LiveTalk(try core.startAgentWithProfile(topic: topic, binary: binary, profile: profile, listener: feed))
     }
 
     @concurrent func agentTranscript(_ topic: String?) async -> [AgentSaid] {

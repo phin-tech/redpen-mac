@@ -121,7 +121,22 @@ struct ChangesPane: View {
             },
             act: { action, note in Task { await model.perform(action, on: note) } },
             toggleViewed: { path in Task { await model.toggleViewed(path) } },
-            look: model.rowsLook, toggleSince: { Task { await model.toggleSince() } }, notes: model.notesWiring)
+            look: model.rowsLook, toggleSince: { Task { await model.toggleSince() } }, notes: model.notesWiring,
+            explain: { text, path, lines, pickedProfile in
+                let whereText: String = switch (path, lines) {
+                case let (p?, r?) where r.lowerBound == r.upperBound: " in `\(p)` (line \(r.lowerBound))"
+                case let (p?, r?): " in `\(p)` (lines \(r.lowerBound)–\(r.upperBound))"
+                case let (p?, nil): " in `\(p)`"
+                default: ""
+                }
+                let prompt = "Explain this code\(whereText):\n\n```\n\(text)\n```"
+                model.inspectorTab = .agent
+                model.agent.shown = true
+                model.agent.send(
+                    prompt, topic: model.agentTopic,
+                    profile: pickedProfile ?? NativeState.shared.profile(for: "explain")
+                )
+            })
         .safeAreaInset(edge: .top, spacing: 0) {
             VStack(spacing: 0) {
                 SinceBar(model: model)
@@ -350,23 +365,51 @@ private struct PullShowingPicker: View {
             }
             .pickerStyle(.segmented)
             .fixedSize()
-            .help("Show the description (⇧⌘1), the changes (⇧⌘2) or the checks (⌥⌘K)")
+            .help("Show the description (⌘1), the changes (⌘2) or the checks (⌘3)")
         }
     }
 }
 
-/// A pull request: its description, or its changes, as the toolbar's switch says.
+/// A pull request: its description, changes, or checks, as the toolbar's switch says.
+/// Keeps each tab mounted once visited for the current pull request so switching between them is instant
+/// without tearing down the diff table, re-parsing Markdown, or losing scroll position.
 struct PullView: View {
     @Bindable var model: AppModel
     let pull: PullRow
+    @State private var visited: Set<PullShowing> = [.description]
+    @State private var loadedPullKey: String?
+    @State private var loadedPatchFile: String?
 
     var body: some View {
-        Group {
-            switch model.reviewing.showing {
-            case .description: PullDetail(model: model, pull: pull)
-            case .changes: PullChanges(model: model, pull: pull)
-            case .checks: ChecksView(model: model, pull: pull)
+        let showing = model.reviewing.showing
+        ZStack {
+            if visited.contains(.description) || showing == .description {
+                PullDetail(model: model, pull: pull)
+                    .opacity(showing == .description ? 1 : 0)
+                    .allowsHitTesting(showing == .description)
+                    .accessibilityHidden(showing != .description)
+                    .zIndex(showing == .description ? 1 : 0)
             }
+            if visited.contains(.changes) || showing == .changes {
+                PullChanges(model: model, pull: pull)
+                    .opacity(showing == .changes ? 1 : 0)
+                    .allowsHitTesting(showing == .changes)
+                    .accessibilityHidden(showing != .changes)
+                    .zIndex(showing == .changes ? 1 : 0)
+            }
+            if visited.contains(.checks) || showing == .checks {
+                ChecksView(model: model, pull: pull)
+                    .opacity(showing == .checks ? 1 : 0)
+                    .allowsHitTesting(showing == .checks)
+                    .accessibilityHidden(showing != .checks)
+                    .zIndex(showing == .checks ? 1 : 0)
+            }
+        }
+        .onChange(of: showing, initial: true) { _, next in
+            visited.insert(next)
+        }
+        .onChange(of: pull.key) { _, _ in
+            visited = [model.reviewing.showing]
         }
         .task(id: pull.key) {
             // Pre-download checks as soon as a PR is opened (stays offline during driven runs and examples).
@@ -374,7 +417,14 @@ struct PullView: View {
             await model.loadChecks(pull)
         }
         .task(id: PullLoad(key: pull.key, showing: model.reviewing.showing, patchFile: model.reviewing.patchFile)) {
-            if model.reviewing.showing == .changes { await model.loadPullChanges(pull) }
+            guard model.reviewing.showing == .changes else { return }
+            let alreadyLoaded = model.changes?.subject.pull == pull.key
+                && loadedPullKey == pull.key
+                && loadedPatchFile == model.reviewing.patchFile
+            guard !alreadyLoaded else { return }
+            loadedPullKey = pull.key
+            loadedPatchFile = model.reviewing.patchFile
+            await model.loadPullChanges(pull)
         }
         .sheet(isPresented: $model.reviewing.composingReview) {
             ReviewSheet(model: model, pull: pull)

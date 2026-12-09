@@ -29,6 +29,30 @@ final class NativeState {
         var showing: String
     }
 
+    /// A named agent profile (agent + model + effort) assignable to Explain or slash commands.
+    struct AgentProfile: Codable, Equatable, Hashable, Identifiable {
+        var id: String
+        var name: String
+        /// Raw name matching `AgentChoice` (`claude`, `codex`, `opencode`, `pi`, `pig`, `acp`).
+        var agentRaw: String
+        var model: String?
+        var effort: String?
+
+        var agentChoice: AgentChoice {
+            AgentChoice.fromProfileRaw(agentRaw)
+        }
+
+        var override: AgentProfileOverride {
+            AgentProfileOverride(agent: agentChoice, model: model, effort: effort)
+        }
+
+        var summary: String {
+            [agentChoice.profileLabel, model, effort]
+                .compactMap { $0?.isEmpty == false ? $0 : nil }
+                .joined(separator: " · ")
+        }
+    }
+
     struct Stored: Codable, Equatable {
         var welcomed = false
         var singleKeys = true
@@ -40,6 +64,10 @@ final class NativeState {
         var activeTab: String?
         /// Local Changes clone folders kept in the sidebar between runs.
         var localFolders: [String] = []
+        /// Named agent profiles (`Settings › Agent`).
+        var agentProfiles: [AgentProfile] = []
+        /// Task/command key (e.g. `"explain"`, `"ask.review"`) → `AgentProfile.id`.
+        var profileAssignments: [String: String] = [:]
 
         init() {}
 
@@ -53,6 +81,8 @@ final class NativeState {
             tabs = try container.decodeIfPresent([KeptTab].self, forKey: .tabs) ?? []
             activeTab = try container.decodeIfPresent(String.self, forKey: .activeTab)
             localFolders = try container.decodeIfPresent([String].self, forKey: .localFolders) ?? []
+            agentProfiles = try container.decodeIfPresent([AgentProfile].self, forKey: .agentProfiles) ?? []
+            profileAssignments = try container.decodeIfPresent([String: String].self, forKey: .profileAssignments) ?? [:]
         }
     }
 
@@ -71,6 +101,33 @@ final class NativeState {
     /// Reads the file again, as a launch does.
     func reread() {
         stored = (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode(Stored.self, from: $0) } ?? Stored()
+    }
+
+    /// The profile assigned to `taskKey` (e.g. `"explain"` or a slash command id), or nil for the main agent.
+    func profile(for taskKey: String) -> AgentProfile? {
+        guard let id = stored.profileAssignments[taskKey] else { return nil }
+        return stored.agentProfiles.first { $0.id == id }
+    }
+
+    func assign(profileId: String?, to taskKey: String) {
+        if let profileId, !profileId.isEmpty {
+            stored.profileAssignments[taskKey] = profileId
+        } else {
+            stored.profileAssignments.removeValue(forKey: taskKey)
+        }
+    }
+
+    func upsertProfile(_ profile: AgentProfile) {
+        if let index = stored.agentProfiles.firstIndex(where: { $0.id == profile.id }) {
+            stored.agentProfiles[index] = profile
+        } else {
+            stored.agentProfiles.append(profile)
+        }
+    }
+
+    func removeProfile(id: String) {
+        stored.agentProfiles.removeAll { $0.id == id }
+        stored.profileAssignments = stored.profileAssignments.filter { $0.value != id }
     }
 
     /// Where the engine's data is, as `Engine.open` finds it; made-up pull requests keep theirs in a scratch folder.
@@ -99,6 +156,38 @@ final class NativeState {
         case .system: nil
         case .light: NSAppearance(named: .aqua)
         case .dark: NSAppearance(named: .darkAqua)
+        }
+    }
+}
+
+extension AgentChoice {
+    var profileRaw: String {
+        switch self {
+        case .claude: "claude"
+        case .pi: "pi"
+        case .omp: "omp"
+        case .pig: "pig"
+        case .acp: "acp"
+        }
+    }
+
+    var profileLabel: String {
+        switch self {
+        case .claude: "Claude Code"
+        case .pi: "Pi"
+        case .omp: "OMP"
+        case .pig: "Pig"
+        case .acp: "ACP"
+        }
+    }
+
+    static func fromProfileRaw(_ raw: String) -> AgentChoice {
+        switch raw {
+        case "pi": .pi
+        case "omp": .omp
+        case "pig": .pig
+        case "acp": .acp
+        default: .claude
         }
     }
 }

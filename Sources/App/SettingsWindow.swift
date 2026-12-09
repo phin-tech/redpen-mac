@@ -195,7 +195,7 @@ struct SettingsWindow: View {
             AccountsPane(preferences: preferences, model: model)
                 .tabItem { Label("Accounts", systemImage: "person.crop.circle") }
                 .tag(SettingsPane.accounts)
-            AgentSettingsPane(preferences: preferences, setup: model.agent.setup)
+            AgentSettingsPane(preferences: preferences, setup: model.agent.setup, prompts: model.agent.prompts)
                 .tabItem { Label("Agent", systemImage: "sparkles") }
                 .tag(SettingsPane.agent)
             AppsSettingsPane(setup: model.agent.setup)

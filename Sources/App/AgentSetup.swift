@@ -157,6 +157,7 @@ struct OfferedPicker: View {
 struct AgentSettingsPane: View {
     @Bindable var preferences: Preferences
     let setup: AgentSetupModel
+    var prompts: [AgentPrompt] = []
     @State private var command = ""
     @State private var chosen = ChosenModel(model: nil, effort: nil)
 
@@ -181,6 +182,7 @@ struct AgentSettingsPane: View {
                     + "below, and started fresh for the next conversation with what’s chosen here.")
                     .foregroundStyle(.secondary)
             }
+            AgentProfilesSection(preferences: preferences, setup: setup, prompts: prompts)
             Section {
                 TextField("ACP command", text: $command, prompt: Text("gemini --acp"))
                     .onSubmit { Task { await setup.setAcpCommand(command) } }
@@ -380,6 +382,182 @@ struct FoundAppsBanner: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Color.accentColor.opacity(0.08))
             .overlay(alignment: .bottom) { Divider() }
+        }
+    }
+}
+
+/// Settings › Agent: named profiles (agent + model + effort) and which profile Explain and slash commands use.
+private struct AgentProfilesSection: View {
+    let preferences: Preferences
+    let setup: AgentSetupModel
+    let prompts: [AgentPrompt]
+    @State private var editing: NativeState.AgentProfile?
+    @State private var adding = false
+    @State private var assignmentsOpen = false
+
+    private var state: NativeState { NativeState.shared }
+
+    var body: some View {
+        let profiles = state.stored.agentProfiles
+        Section {
+            if profiles.isEmpty {
+                Text("None yet. Add a profile (for example, a fast model for Explain) to assign it below.")
+                    .foregroundStyle(.secondary)
+            }
+            ForEach(profiles) { profile in
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(profile.name).fontWeight(.medium)
+                        Text(profile.summary).font(.callout).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button("Edit…") { editing = profile }
+                    Button("Remove") { state.removeProfile(id: profile.id) }
+                }
+            }
+            if !profiles.isEmpty {
+                profilePicker(title: "Explain (selected text)", taskKey: "explain", profiles: profiles)
+                if !prompts.isEmpty {
+                    DisclosureGroup(isExpanded: $assignmentsOpen) {
+                        ForEach(prompts, id: \.command) { prompt in
+                            profilePicker(
+                                title: "\(prompt.name) (/\(prompt.slash))",
+                                taskKey: prompt.command,
+                                profiles: profiles
+                            )
+                        }
+                    } label: {
+                        let assigned = prompts.filter { state.profile(for: $0.command) != nil }.count
+                        Text("Slash commands (\(assigned) custom)")
+                    }
+                }
+            }
+        } header: {
+            Text("Profiles")
+        } footer: {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Assign a profile to Explain or any slash command. Anything left on Default uses the main agent above.")
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Button("Add Profile…") { adding = true }
+            }
+        }
+        .sheet(isPresented: $adding) {
+            EditProfileSheet(
+                preferences: preferences,
+                setup: setup,
+                initial: nil
+            ) { saved in
+                state.upsertProfile(saved)
+            }
+        }
+        .sheet(item: $editing) { profile in
+            EditProfileSheet(
+                preferences: preferences,
+                setup: setup,
+                initial: profile
+            ) { saved in
+                state.upsertProfile(saved)
+            }
+        }
+    }
+
+    private func profilePicker(
+        title: String, taskKey: String, profiles: [NativeState.AgentProfile]
+    ) -> some View {
+        Picker(title, selection: Binding(
+            get: { state.stored.profileAssignments[taskKey] ?? "" },
+            set: { state.assign(profileId: $0.isEmpty ? nil : $0, to: taskKey) }
+        )) {
+            Text("Default").tag("")
+            ForEach(profiles) { profile in
+                Text("\(profile.name) (\(profile.summary))").tag(profile.id)
+            }
+        }
+    }
+}
+
+private struct EditProfileSheet: View {
+    let preferences: Preferences
+    let setup: AgentSetupModel
+    let initial: NativeState.AgentProfile?
+    let onSave: (NativeState.AgentProfile) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var name = ""
+    @State private var agent: AgentChoice = .claude
+    @State private var model: String?
+    @State private var effort: String?
+
+    var body: some View {
+        Form {
+            Section {
+                TextField("Name", text: $name, prompt: Text("Fast"))
+                Picker("Agent", selection: $agent) {
+                    ForEach(preferences.agents, id: \.choice) { option in
+                        Text(option.label).tag(option.choice).selectionDisabled(!option.ready)
+                    }
+                }
+                switch setup.offers[agent] {
+                case nil:
+                    LabeledContent("Model and effort") {
+                        HStack(spacing: 6) {
+                            ProgressView().controlSize(.small)
+                            Text("Asking the agent…").foregroundStyle(.secondary)
+                        }
+                    }
+                case .failure(let why)?:
+                    LabeledContent("Model and effort") {
+                        Text("Can’t be chosen: \(why.description)").foregroundStyle(.secondary)
+                    }
+                case .success(let settings)?:
+                    ForEach(settings, id: \.id) { setting in
+                        OfferedPicker(setting: setting, value: setting.kind == .model ? model : effort) { value in
+                            if setting.kind == .model { model = value } else { effort = value }
+                        }
+                    }
+                }
+            } header: {
+                Text(initial == nil ? "New Profile" : "Edit Profile")
+            }
+        }
+        .formStyle(.grouped)
+        .frame(width: 420)
+        .background(HiddenWhenDriving())
+        .fixedSize(horizontal: false, vertical: true)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                Button("Cancel") { dismiss() }
+            }
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Save") {
+                    let trimmed = name.trimmingCharacters(in: .whitespaces)
+                    guard !trimmed.isEmpty else { return }
+                    let saved = NativeState.AgentProfile(
+                        id: initial?.id ?? UUID().uuidString,
+                        name: trimmed,
+                        agentRaw: agent.profileRaw,
+                        model: model,
+                        effort: effort
+                    )
+                    onSave(saved)
+                    dismiss()
+                }
+                .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+        }
+        .onAppear {
+            if let initial {
+                name = initial.name
+                agent = initial.agentChoice
+                model = initial.model
+                effort = initial.effort
+            } else {
+                agent = preferences.settings?.agent ?? .claude
+            }
+        }
+        .task(id: agent) {
+            await setup.ask(agent)
         }
     }
 }

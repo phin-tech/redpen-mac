@@ -303,12 +303,12 @@ enum AppCommands {
             $0.model.selectAdjacent(-1)
         },
     ] + goStack + Shell.goCommands + (1...9).map { slot in
-        // A slot per ⌘1 to ⌘9, named for the Saved Search in it when it runs, as Red Pen's own `ask.own-1` are.
+        // A slot per ⌃1 to ⌃9, named for the Saved Search in it when it runs, as Red Pen's own `ask.own-1` are.
         let search = { (context: CommandContext) in
             context.model.lists.searches.count >= slot ? context.model.lists.searches[slot - 1] : nil
         }
         return AppCommand(id: "go.search-\(slot)", name: "Saved Search \(slot)", place: MenuPlace(spot: .go, section: 2),
-                          key: CommandKey(Character("\(slot)")), keywords: ["saved search"],
+                          key: CommandKey(Character("\(slot)"), [.control]), keywords: ["saved search"],
                           title: { search($0)?.name }, isShown: { search($0) != nil }) { context in
             if let found = search(context) { context.model.destination = .search(found.name) }
         }
@@ -413,10 +413,9 @@ enum AppCommands {
     }
 
     static let changes: [AppCommand] = [
-        show(.description, CommandKey("1", [.command, .shift])),
-        show(.changes, CommandKey("2", [.command, .shift])),
-        // ⇧⌘3 would follow, but it's the Mac's screenshot.
-        show(.checks, CommandKey("k", [.command, .option])),
+        show(.description, CommandKey("1")),
+        show(.changes, CommandKey("2")),
+        show(.checks, CommandKey("3")),
         AppCommand(id: "changes.note", name: "Add Note", place: MenuPlace(spot: .changes, section: 1),
                    key: CommandKey("n", [.command, .option]), keywords: ["comment", "line"],
                    isEnabled: { $0.showsChanges }) { $0.model.reviewing.composeRequests += 1 },

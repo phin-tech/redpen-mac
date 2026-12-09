@@ -291,8 +291,42 @@ extension DiffController {
                 self.compose(.line, suggesting: true)
             })
         }
+        let profiles = NativeState.shared.stored.agentProfiles
+        let explainItems: [SelectionMenuItem] = profiles.isEmpty ? [] : (
+            [SelectionMenuItem(id: "default", title: "Explain (Default)") { [weak self] in
+                self?.explainSelection(profile: nil)
+            }]
+            + profiles.map { profile in
+                SelectionMenuItem(id: profile.id, title: "Explain with \(profile.name)") { [weak self] in
+                    self?.explainSelection(profile: profile)
+                }
+            }
+        )
+        actions.append(SelectionAction(
+            id: "explain", symbol: "sparkles", help: "Explain with Agent", tint: .purple,
+            dividerBefore: true, menuItems: explainItems
+        ) { [weak self] in
+            self?.explainSelection()
+        })
         selectionBar.show(in: table, above: anchor, visible: table.visibleRect, actions: actions) { [weak self] in
             self?.selectText(nil)
         }
+    }
+
+    /// Sends the currently selected code to the Agent to explain, then clears the selection.
+    func explainSelection(profile: NativeState.AgentProfile? = nil) {
+        guard let selection = textSelection, let text = selectedText, !text.isEmpty else { return }
+        let path = rows[safe: selection.start.row]?.path
+        let nums = (selection.start.row...selection.end.row).compactMap { row -> UInt32? in
+            guard let line = selectableLine(row) else { return nil }
+            return line.new ?? line.old
+        }
+        let range: ClosedRange<UInt32>? = if let first = nums.first, let last = nums.last {
+            min(first, last)...max(first, last)
+        } else {
+            nil
+        }
+        selectText(nil)
+        explain(text, path, range, profile)
     }
 }

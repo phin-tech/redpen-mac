@@ -15,6 +15,8 @@ final class Preferences {
     var agents: [AgentOption] = []
     var intervals: [UInt32] = [1, 3, 5, 10, 15]
     var accounts: [AccountRow] = []
+    /// Whether `gh` is already signed in to GitHub on this Mac (checked offline, skipped in drives).
+    var ghSignedIn = false
     var pane: SettingsPane = .general
     /// The Add Account sheet is open, from its button or the Red Pen menu.
     var addingAccount = false
@@ -96,6 +98,28 @@ final class Preferences {
         await adding { try await $0.addGhAccount() }
     }
 
+    /// Checks whether `gh` is already signed in locally, without reaching the network.
+    func checkGh() async {
+        guard let engine, !Driver.isDriving else { return }
+        ghSignedIn = await engine.ghSignedIn()
+    }
+
+    /// Where the Forge makes a token: GitHub's pre-filled classic token page, or a Forgejo/Gitea host's applications
+    /// page.
+    static func tokenCreationURL(for forge: ForgeKind, host: String = "") -> URL? {
+        let typed = host.trimmingCharacters(in: .whitespaces)
+            .replacingOccurrences(of: "https://", with: "")
+            .replacingOccurrences(of: "http://", with: "")
+            .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        switch forge {
+        case .gitHub:
+            let domain = typed.isEmpty ? "github.com" : typed
+            return URL(string: "https://\(domain)/settings/tokens/new?description=Red+Pen&scopes=repo,read:org")
+        case .forgejo, .gitea:
+            return typed.isEmpty ? nil : URL(string: "https://\(typed)/user/settings/applications")
+        }
+    }
+
     private func adding(_ add: (Engine) async throws -> AccountRow) async -> String? {
         // A scripted run never reaches a Forge or the Keychain.
         guard let engine, !Driver.isDriving else { return "Accounts can’t be added during a scripted run." }
@@ -151,6 +175,10 @@ extension Engine {
 
     @concurrent func addGhAccount() async throws -> AccountRow {
         try core.addGhAccount()
+    }
+
+    @concurrent func ghSignedIn() async -> Bool {
+        core.ghSignedIn()
     }
 }
 
@@ -340,11 +368,24 @@ struct AddAccountSheet: View {
                 Text("Add an Account")
             } footer: {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("The token is checked with the Forge, then kept in your Keychain. A read-only token is enough "
-                        + "to see pull requests; acting on them from Red Pen needs one that can write.")
+                    Text("The token is checked with the Forge, then kept in your Keychain. For GitHub, select the "
+                        + "repo and read:org scopes.")
                         .foregroundStyle(.secondary)
                     if let page = tokenPage {
-                        Link("Make a token on \(page.host() ?? "the Forge")", destination: page)
+                        Link("Create a token on \(page.host() ?? "the Forge")…", destination: page)
+                    }
+                }
+            }
+            if forge == .gitHub && preferences.ghSignedIn && !preferences.accounts.contains(where: \.throughGh) {
+                Section {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("GitHub CLI is signed in")
+                            Text("Connect without creating a token.").font(.callout).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Button("Use gh’s Account") { run { await preferences.addThroughGh() } }
+                            .disabled(working)
                     }
                 }
             }
@@ -356,13 +397,8 @@ struct AddAccountSheet: View {
         .frame(width: 420)
         .background(HiddenWhenDriving())
         .fixedSize(horizontal: false, vertical: true)
+        .task { await preferences.checkGh() }
         .toolbar {
-            if forge == .gitHub && !preferences.accounts.contains(where: \.throughGh) {
-                ToolbarItem(placement: .automatic) {
-                    Button("Use gh’s Account") { run { await preferences.addThroughGh() } }
-                        .disabled(working)
-                }
-            }
             ToolbarItem(placement: .cancellationAction) {
                 Button("Cancel") { dismiss() }
             }
@@ -375,12 +411,7 @@ struct AddAccountSheet: View {
 
     /// Where the Forge makes a token: GitHub's settings, or a Forgejo or Gitea host's applications page.
     private var tokenPage: URL? {
-        let typed = host.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "https://", with: "")
-            .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-        switch forge {
-        case .gitHub: return URL(string: "https://\(typed.isEmpty ? "github.com" : typed)/settings/tokens")
-        case .forgejo, .gitea: return typed.isEmpty ? nil : URL(string: "https://\(typed)/user/settings/applications")
-        }
+        Preferences.tokenCreationURL(for: forge, host: host)
     }
 
     private func run(_ add: @escaping () async -> String?) {

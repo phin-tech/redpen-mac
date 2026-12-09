@@ -1,3 +1,4 @@
+import AppKit
 import ServiceManagement
 import SwiftUI
 
@@ -44,7 +45,11 @@ struct WelcomeView: View {
                     switch step {
                     case 0: WelcomeLists()
                     case 1: WelcomeSignIn(model: model)
-                    case 2: WelcomeKeys()
+                    case 2: WelcomeKeys(onStartTour: {
+                        NativeState.shared.stored.welcomed = true
+                        dismiss()
+                        Guides.shared.take(.overview)
+                    })
                     default: WelcomeAtHand(model: model)
                     }
                 }
@@ -55,9 +60,16 @@ struct WelcomeView: View {
             HStack {
                 HStack(spacing: 6) {
                     ForEach(Self.steps.indices, id: \.self) { index in
-                        Capsule()
-                            .fill(index == step ? RedPenTheme.vermilion : Color.secondary.opacity(0.3))
-                            .frame(width: index == step ? 20 : 7, height: 7)
+                        Button {
+                            step = index
+                        } label: {
+                            Capsule()
+                                .fill(index == step ? RedPenTheme.vermilion : Color.secondary.opacity(0.3))
+                                .frame(width: index == step ? 20 : 7, height: 7)
+                                .padding(.vertical, 4)
+                        }
+                        .buttonStyle(.plain)
+                        .help(Self.steps[index])
                     }
                 }
                 Spacer()
@@ -70,18 +82,30 @@ struct WelcomeView: View {
                         .tint(RedPenTheme.vermilion)
                         .keyboardShortcut(.defaultAction)
                 } else {
-                    Button("Done") { dismiss() }
-                        .buttonStyle(.borderedProminent)
-                        .tint(RedPenTheme.vermilion)
-                        .keyboardShortcut(.defaultAction)
+                    Button("Done") {
+                        NativeState.shared.stored.welcomed = true
+                        dismiss()
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(RedPenTheme.vermilion)
+                    .keyboardShortcut(.defaultAction)
                 }
             }
             .padding(.horizontal, 28)
             .padding(.vertical, 16)
         }
         .background(RedPenTheme.canvasBg)
-        .frame(width: 640, height: 540)
-        .task { await model.preferences.load() }
+        .frame(width: 640, height: 560)
+        .task {
+            await model.preferences.load()
+            await model.preferences.checkGh()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            Task {
+                await model.preferences.checkGh()
+                await model.preferences.load()
+            }
+        }
         .onReceive(NotificationCenter.default.publisher(for: WelcomeView.goTo)) { note in
             if let at = note.object as? Int, Self.steps.indices.contains(at) { step = at }
         }
@@ -89,6 +113,24 @@ struct WelcomeView: View {
 
     /// Asks Welcome to show a step, as a drive does.
     static let goTo = Notification.Name("RedPenWelcomeGoTo")
+}
+
+private struct WelcomeCard<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            content
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RedPenTheme.chromeBg, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(RedPenTheme.hairline, lineWidth: 0.75)
+        )
+    }
 }
 
 private struct Term: View {
@@ -141,32 +183,136 @@ private struct WelcomeLists: View {
 
 private struct WelcomeSignIn: View {
     let model: AppModel
+    @State private var forge: ForgeKind = .gitHub
+    @State private var host = ""
+    @State private var token = ""
+    @State private var working = false
+    @State private var problem: String?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            Text("Red Pen signs in to GitHub through gh by itself when gh is signed in. For Forgejo, Gitea or another "
-                 + "GitHub account, add a token in Settings.")
-            let accounts = model.preferences.accounts
-            if accounts.isEmpty {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("No accounts yet.")
-                    Text("In a terminal, run `gh auth login`, then check again.").foregroundStyle(.secondary)
-                }
-            } else {
-                VStack(alignment: .leading, spacing: 4) {
+        let accounts = model.preferences.accounts
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Connect GitHub, Forgejo, or Gitea to fetch your pull requests. Tokens are stored in your Mac’s Keychain.")
+                .foregroundStyle(.secondary)
+
+            if !accounts.isEmpty {
+                WelcomeCard {
                     ForEach(accounts, id: \.id) { account in
-                        Text(verbatim: "\(account.login) @ \(account.host)")
+                        HStack(spacing: 10) {
+                            Image(systemName: "checkmark.circle.fill")
+                                .foregroundStyle(.green)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(verbatim: account.login).fontWeight(.medium)
+                                Text(verbatim: "\(account.forgeName) · \(account.host)")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Text(account.throughGh ? "Through gh" : "Keychain")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
                     }
                 }
             }
-            HStack {
-                Button("Check Again") { Task { await model.refresh(); await model.preferences.load() } }
-                    .disabled(model.fetch.refreshing)
-                Button("Add an Account in Settings…") { AppCommands.run("app.add-account", model) }
-                if model.fetch.refreshing { ProgressView().controlSize(.small) }
+
+            if model.preferences.ghSignedIn && !accounts.contains(where: \.throughGh) {
+                WelcomeCard {
+                    HStack(spacing: 12) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("GitHub CLI is signed in").fontWeight(.semibold)
+                            Text("Connect your GitHub account in one click—no token needed.")
+                                .font(.callout)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Button("Connect with gh") {
+                            connect { await model.preferences.addThroughGh() }
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(RedPenTheme.vermilion)
+                        .disabled(working)
+                    }
+                }
             }
-            if model.fetch.refreshing, let line = model.fetch.line {
-                Text(line).font(.callout).foregroundStyle(.secondary)
+
+            WelcomeCard {
+                HStack {
+                    Text(accounts.isEmpty ? "Sign in with a personal access token" : "Add another account")
+                        .fontWeight(.semibold)
+                    Spacer()
+                    Picker("Forge", selection: $forge) {
+                        Text("GitHub").tag(ForgeKind.gitHub)
+                        Text("Forgejo").tag(ForgeKind.forgejo)
+                        Text("Gitea").tag(ForgeKind.gitea)
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.segmented)
+                    .frame(width: 220)
+                }
+
+                if forge != .gitHub {
+                    TextField("Host", text: $host, prompt: Text("git.example.com"))
+                        .textFieldStyle(.roundedBorder)
+                }
+
+                HStack(spacing: 8) {
+                    SecureField("Token", text: $token, prompt: Text("Paste personal access token"))
+                        .textFieldStyle(.roundedBorder)
+                        .onSubmit { submitToken() }
+                    Button("Connect") { submitToken() }
+                        .disabled(working || token.trimmingCharacters(in: .whitespaces).isEmpty)
+                    if working {
+                        ProgressView().controlSize(.small)
+                    }
+                }
+
+                HStack(alignment: .firstTextBaseline) {
+                    if let page = Preferences.tokenCreationURL(for: forge, host: host) {
+                        Link(forge == .gitHub ? "Create a GitHub token…" : "Create a token on \(page.host() ?? "your Forge")…",
+                             destination: page)
+                            .font(.callout)
+                    }
+                    Spacer()
+                    if forge == .gitHub {
+                        Text("Needs repo and read:org scopes.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
+                if let problem {
+                    Label(problem, systemImage: "exclamationmark.triangle")
+                        .font(.callout)
+                        .foregroundStyle(.red)
+                }
+            }
+        }
+    }
+
+    private func submitToken() {
+        let trimmed = token.trimmingCharacters(in: .whitespaces)
+        guard !trimmed.isEmpty, !working else { return }
+        connect {
+            let err = await model.preferences.add(forge: forge, host: host, token: trimmed)
+            if err == nil {
+                token = ""
+                host = ""
+                NativeState.shared.stored.welcomed = true
+            }
+            return err
+        }
+    }
+
+    private func connect(_ action: @escaping () async -> String?) {
+        working = true
+        problem = nil
+        Task {
+            problem = await action()
+            working = false
+            if problem == nil {
+                NativeState.shared.stored.welcomed = true
+                await model.refresh()
             }
         }
     }
@@ -174,6 +320,8 @@ private struct WelcomeSignIn: View {
 
 /// The keys worth knowing first, as Welcome's `KEYS` are, each from the command it runs so it can't drift.
 private struct WelcomeKeys: View {
+    let onStartTour: () -> Void
+
     static let lines: [(String, [String])] = [
         ("Move through the lists", ["go.next", "go.previous"]),
         ("Open it in the browser", ["pull.open-browser"]),
@@ -187,21 +335,25 @@ private struct WelcomeKeys: View {
     ]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
+        VStack(alignment: .leading, spacing: 16) {
             Text("Red Pen is made for the keyboard. These are the keys worth knowing first; the rest are in the "
                  + "menus. A tour on made-up pull requests shows where things are, and is in the Help menu after.")
-            Grid(alignment: .leading, horizontalSpacing: 18, verticalSpacing: 8) {
-                ForEach(Self.lines, id: \.0) { said, ids in
-                    GridRow {
-                        Text(LocalizedStringKey(said))
-                        Text(verbatim: ids.map(Guide.key).joined(separator: ", "))
-                            .font(.body.monospaced())
-                            .foregroundStyle(.secondary)
+                .foregroundStyle(.secondary)
+            WelcomeCard {
+                Grid(alignment: .leading, horizontalSpacing: 18, verticalSpacing: 8) {
+                    ForEach(Self.lines, id: \.0) { said, ids in
+                        GridRow {
+                            Text(LocalizedStringKey(said))
+                            Text(verbatim: ids.map(Guide.key).joined(separator: ", "))
+                                .font(.body.monospaced())
+                                .foregroundStyle(.secondary)
+                        }
                     }
                 }
             }
-            Button("Take a Tour on Made-Up Pull Requests") { Guides.shared.take(.overview) }
+            Button("Take a Tour on Made-Up Pull Requests", action: onStartTour)
                 .buttonStyle(.borderedProminent)
+                .tint(RedPenTheme.vermilion)
         }
     }
 }
@@ -210,19 +362,36 @@ private struct WelcomeAtHand: View {
     let model: AppModel
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            Text("Closing the window leaves Red Pen in the menu bar, counting what’s waiting on you and asking again "
-                 + "every few minutes.")
-            let hotkey = model.around.hotkey?.said ?? "⌃⌥⌘Space"
-            Text("\(hotkey) brings it forward from any app. Settings can change that, and how often it asks.")
-            Toggle("Open Red Pen at login", isOn: Binding(
-                get: { model.preferences.opensAtLogin },
-                set: { model.preferences.setOpensAtLogin($0) }
-            ))
-            if model.preferences.loginNeedsApproval {
-                Text("Allow it in System Settings › General › Login Items.").foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 14) {
+            WelcomeCard {
+                Text("Closing the window leaves Red Pen in the menu bar, counting what’s waiting on you and asking "
+                     + "again every few minutes.")
+                let hotkey = model.around.hotkey?.said ?? "⌃⌥⌘Space"
+                Text("\(hotkey) brings it forward from any app. Settings can change that, and how often it asks.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
             }
-            Text("Welcome is in the Help menu, should you want it again.").foregroundStyle(.secondary)
+            WelcomeCard {
+                Toggle("Open Red Pen at login", isOn: Binding(
+                    get: { model.preferences.opensAtLogin },
+                    set: { model.preferences.setOpensAtLogin($0) }
+                ))
+                if model.preferences.loginNeedsApproval {
+                    HStack {
+                        Text("Allow Red Pen in System Settings › General › Login Items.")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Button("Open Login Items…") {
+                            SMAppService.openSystemSettingsLoginItems()
+                        }
+                        .controlSize(.small)
+                    }
+                }
+            }
+            Text("Welcome is in the Help menu, should you want it again.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
         }
     }
 }

@@ -116,9 +116,12 @@ private struct ShellModifier: ViewModifier {
     /// updating. A drive or the made-up pull requests never open it by themselves.
     private func welcomeIfNew() async {
         guard !NativeState.shared.stored.welcomed, !Driver.isDriving, !Examples.running else { return }
-        NativeState.shared.stored.welcomed = true
         await model.preferences.load()
-        if model.preferences.accounts.isEmpty { openWindow(id: "welcome") }
+        if model.preferences.accounts.isEmpty {
+            openWindow(id: "welcome")
+        } else {
+            NativeState.shared.stored.welcomed = true
+        }
     }
 }
 

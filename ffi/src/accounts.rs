@@ -153,6 +153,11 @@ impl Core {
         let login = redpen_forges::github_viewer("github.com", &token).map_err(|e| failed(&e))?;
         self.keep_account(Forge::GitHub, "github.com", &login, TokenSource::Gh)
     }
+
+    /// Whether `gh` is installed and already has a token for GitHub, without reaching the network.
+    pub fn gh_signed_in(&self) -> bool {
+        redpen_forges::token::gh("github.com").is_ok()
+    }
 }
 
 #[cfg(test)]
@@ -290,5 +295,10 @@ mod tests {
             .add_account(ForgeKind::GitHub, String::new(), "  ".into())
             .unwrap_err();
         assert!(error.to_string().contains("Paste a token"));
+    }
+
+    #[test]
+    fn checking_whether_gh_is_signed_in_returns_without_error() {
+        let _ = Core::in_memory().gh_signed_in();
     }
 }

@@ -7,8 +7,8 @@ options:
     macOS: "15.0"
 settings:
   base:
-    MARKETING_VERSION: "0.2.2"
-    CURRENT_PROJECT_VERSION: "4"
+    MARKETING_VERSION: "0.2.3"
+    CURRENT_PROJECT_VERSION: "5"
 packages:
   # Dottie's drawing engine, from the checkout beside this one: it lays out and draws tour diagrams.
   DottieKit:

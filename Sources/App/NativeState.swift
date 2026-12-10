@@ -29,14 +29,44 @@ final class NativeState {
         var showing: String
     }
 
-    /// A named agent profile (agent + model + effort) assignable to Explain or slash commands.
+    /// A named agent profile (agent + model + effort + optional lens/instructions), assignable to Explain, slash
+    /// commands, or Specialist Reviews.
     struct AgentProfile: Codable, Equatable, Hashable, Identifiable {
         var id: String
         var name: String
-        /// Raw name matching `AgentChoice` (`claude`, `codex`, `opencode`, `pi`, `pig`, `acp`).
+        /// Raw name matching `AgentChoice` (`claude`, `pi`, `omp`, `pig`, `acp`).
         var agentRaw: String
         var model: String?
         var effort: String?
+        /// Optional lens / instructions prepended when this profile runs.
+        var instructions: String?
+        /// Whether this profile also runs during "Review It with Specialists".
+        var inSpecialistReview: Bool
+
+        init(
+            id: String, name: String, agentRaw: String,
+            model: String? = nil, effort: String? = nil,
+            instructions: String? = nil, inSpecialistReview: Bool = false
+        ) {
+            self.id = id
+            self.name = name
+            self.agentRaw = agentRaw
+            self.model = model
+            self.effort = effort
+            self.instructions = instructions
+            self.inSpecialistReview = inSpecialistReview
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            id = try c.decode(String.self, forKey: .id)
+            name = try c.decode(String.self, forKey: .name)
+            agentRaw = try c.decode(String.self, forKey: .agentRaw)
+            model = try c.decodeIfPresent(String.self, forKey: .model)
+            effort = try c.decodeIfPresent(String.self, forKey: .effort)
+            instructions = try c.decodeIfPresent(String.self, forKey: .instructions)
+            inSpecialistReview = try c.decodeIfPresent(Bool.self, forKey: .inSpecialistReview) ?? false
+        }
 
         var agentChoice: AgentChoice {
             AgentChoice.fromProfileRaw(agentRaw)
@@ -44,6 +74,14 @@ final class NativeState {
 
         var override: AgentProfileOverride {
             AgentProfileOverride(agent: agentChoice, model: model, effort: effort)
+        }
+
+        /// Prepends this profile's instructions/lens to `prompt` when present.
+        func apply(to prompt: String) -> String {
+            guard let text = instructions?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else {
+                return prompt
+            }
+            return "Instructions (\(name)):\n\(text)\n\n\(prompt)"
         }
 
         var summary: String {

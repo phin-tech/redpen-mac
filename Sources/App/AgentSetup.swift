@@ -157,7 +157,6 @@ struct OfferedPicker: View {
 struct AgentSettingsPane: View {
     @Bindable var preferences: Preferences
     let setup: AgentSetupModel
-    var prompts: [AgentPrompt] = []
     @State private var command = ""
     @State private var chosen = ChosenModel(model: nil, effort: nil)
 
@@ -182,7 +181,6 @@ struct AgentSettingsPane: View {
                     + "below, and started fresh for the next conversation with what’s chosen here.")
                     .foregroundStyle(.secondary)
             }
-            AgentProfilesSection(preferences: preferences, setup: setup, prompts: prompts)
             Section {
                 TextField("ACP command", text: $command, prompt: Text("gemini --acp"))
                     .onSubmit { Task { await setup.setAcpCommand(command) } }
@@ -229,7 +227,6 @@ struct AgentSettingsPane: View {
                     }
                 }
             }
-            SpecialistsSection(plan: setup.setup?.specialists)
         }
         .formStyle(.grouped)
         .fixedSize(horizontal: false, vertical: true)
@@ -386,7 +383,25 @@ struct FoundAppsBanner: View {
     }
 }
 
-/// Settings › Agent: named profiles (agent + model + effort) and which profile Explain and slash commands use.
+/// Settings › Profiles: unified view for named agent profiles, assignments (Explain & slash commands), and review
+/// specialists.
+struct ProfilesSettingsPane: View {
+    let preferences: Preferences
+    let setup: AgentSetupModel
+    let prompts: [AgentPrompt]
+
+    var body: some View {
+        Form {
+            AgentProfilesSection(preferences: preferences, setup: setup, prompts: prompts)
+            SpecialistsSection(plan: setup.setup?.specialists)
+        }
+        .formStyle(.grouped)
+        .frame(width: 540, height: 460)
+        .task { await setup.load() }
+    }
+}
+
+/// Settings › Profiles content: named profiles (agent + model + effort) and which profile Explain and slash commands use.
 private struct AgentProfilesSection: View {
     let preferences: Preferences
     let setup: AgentSetupModel
@@ -407,8 +422,24 @@ private struct AgentProfilesSection: View {
             ForEach(profiles) { profile in
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(profile.name).fontWeight(.medium)
+                        HStack(spacing: 6) {
+                            Text(profile.name).fontWeight(.medium)
+                            if profile.inSpecialistReview {
+                                Text("Specialist")
+                                    .font(.caption2.weight(.semibold))
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 1)
+                                    .background(RedPenTheme.vermilionTint, in: Capsule())
+                                    .foregroundStyle(RedPenTheme.vermilion)
+                            }
+                        }
                         Text(profile.summary).font(.callout).foregroundStyle(.secondary)
+                        if let instructions = profile.instructions, !instructions.isEmpty {
+                            Text(instructions)
+                                .font(.caption)
+                                .foregroundStyle(.tertiary)
+                                .lineLimit(1)
+                        }
                     }
                     Spacer()
                     Button("Edit…") { editing = profile }
@@ -488,6 +519,8 @@ private struct EditProfileSheet: View {
     @State private var agent: AgentChoice = .claude
     @State private var model: String?
     @State private var effort: String?
+    @State private var instructions = ""
+    @State private var inSpecialistReview = false
 
     var body: some View {
         Form {
@@ -520,9 +553,19 @@ private struct EditProfileSheet: View {
             } header: {
                 Text(initial == nil ? "New Profile" : "Edit Profile")
             }
+            Section {
+                TextField("Instructions / lens (optional)", text: $instructions,
+                          prompt: Text("e.g. Explain concisely, focusing on control flow and edge cases."),
+                          axis: .vertical)
+                    .lineLimit(3...6)
+                Toggle("Include in Specialist Review", isOn: $inSpecialistReview)
+            } footer: {
+                Text("Instructions are prepended whenever this profile runs for Explain or a slash command.")
+                    .foregroundStyle(.secondary)
+            }
         }
         .formStyle(.grouped)
-        .frame(width: 420)
+        .frame(width: 440)
         .background(HiddenWhenDriving())
         .fixedSize(horizontal: false, vertical: true)
         .toolbar {
@@ -533,12 +576,15 @@ private struct EditProfileSheet: View {
                 Button("Save") {
                     let trimmed = name.trimmingCharacters(in: .whitespaces)
                     guard !trimmed.isEmpty else { return }
+                    let trimmedInstructions = instructions.trimmingCharacters(in: .whitespacesAndNewlines)
                     let saved = NativeState.AgentProfile(
                         id: initial?.id ?? UUID().uuidString,
                         name: trimmed,
                         agentRaw: agent.profileRaw,
                         model: model,
-                        effort: effort
+                        effort: effort,
+                        instructions: trimmedInstructions.isEmpty ? nil : trimmedInstructions,
+                        inSpecialistReview: inSpecialistReview
                     )
                     onSave(saved)
                     dismiss()
@@ -552,6 +598,8 @@ private struct EditProfileSheet: View {
                 agent = initial.agentChoice
                 model = initial.model
                 effort = initial.effort
+                instructions = initial.instructions ?? ""
+                inSpecialistReview = initial.inSpecialistReview
             } else {
                 agent = preferences.settings?.agent ?? .claude
             }

@@ -4,7 +4,7 @@ import SwiftUI
 
 /// The Settings window's panes, in the order its toolbar shows them.
 enum SettingsPane: String, CaseIterable {
-    case general, accounts, agent, apps, reviewing
+    case general, accounts, agent, profiles, apps, reviewing
 }
 
 /// What the Settings window shows and changes: the settings file's settings, the Accounts, and Open at Login, which
@@ -195,9 +195,12 @@ struct SettingsWindow: View {
             AccountsPane(preferences: preferences, model: model)
                 .tabItem { Label("Accounts", systemImage: "person.crop.circle") }
                 .tag(SettingsPane.accounts)
-            AgentSettingsPane(preferences: preferences, setup: model.agent.setup, prompts: model.agent.prompts)
+            AgentSettingsPane(preferences: preferences, setup: model.agent.setup)
                 .tabItem { Label("Agent", systemImage: "sparkles") }
                 .tag(SettingsPane.agent)
+            ProfilesSettingsPane(preferences: preferences, setup: model.agent.setup, prompts: model.agent.prompts)
+                .tabItem { Label("Profiles", systemImage: "slider.horizontal.3") }
+                .tag(SettingsPane.profiles)
             AppsSettingsPane(setup: model.agent.setup)
                 .tabItem { Label("Apps", systemImage: "puzzlepiece.extension") }
                 .tag(SettingsPane.apps)

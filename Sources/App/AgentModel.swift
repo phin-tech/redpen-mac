@@ -203,12 +203,13 @@ final class AgentModel {
             end(thread)
         }
         thread.activeProfileId = profile?.id
+        let outbound = profile?.apply(to: text) ?? text
         thread.said.append(.you(text))
         thread.busy = true
         thread.stopping = false
         thread.revision += 1
         activityRevision += 1
-        Task { await deliver(text, in: thread, profile: profile?.override) }
+        Task { await deliver(outbound, in: thread, profile: profile?.override) }
     }
 
     private func deliver(_ text: String, in thread: AgentThread, profile: AgentProfileOverride? = nil) async {

@@ -18,8 +18,7 @@ impl From<ForgeKind> for Forge {
     fn from(kind: ForgeKind) -> Forge {
         match kind {
             ForgeKind::GitHub => Forge::GitHub,
-            ForgeKind::Forgejo => Forge::Forgejo,
-            ForgeKind::Gitea => Forge::Gitea,
+            ForgeKind::Forgejo | ForgeKind::Gitea => Forge::Gitea,
         }
     }
 }
@@ -28,7 +27,6 @@ impl From<Forge> for ForgeKind {
     fn from(forge: Forge) -> ForgeKind {
         match forge {
             Forge::GitHub => ForgeKind::GitHub,
-            Forge::Forgejo => ForgeKind::Forgejo,
             Forge::Gitea => ForgeKind::Gitea,
         }
     }
@@ -171,15 +169,15 @@ mod tests {
         let core = Core::in_memory();
         let kept = core
             .keep_account(
-                Forge::Forgejo,
+                Forge::Gitea,
                 "git.example.com",
                 "bender",
                 TokenSource::Keychain,
             )
             .unwrap();
         assert_eq!(core.accounts().unwrap(), vec![kept.clone()]);
-        assert_eq!(kept.forge, ForgeKind::Forgejo);
-        assert_eq!(kept.forge_name, "Forgejo");
+        assert_eq!(kept.forge, ForgeKind::Gitea);
+        assert_eq!(kept.forge_name, "Gitea");
         assert_eq!(kept.login, "bender");
         assert!(!kept.through_gh);
     }

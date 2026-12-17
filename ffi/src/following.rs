@@ -176,7 +176,7 @@ mod tests {
         let forgejo = core
             .database()
             .add_account(
-                Forge::Forgejo,
+                Forge::Gitea,
                 "git.example.com",
                 "bender",
                 TokenSource::Keychain,

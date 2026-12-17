@@ -76,7 +76,7 @@ fn ask_state(account: &Account, repo: &str, number: u64) -> anyhow::Result<PullS
     let base = match account.forge {
         Forge::GitHub if account.host == "github.com" => "https://api.github.com".to_string(),
         Forge::GitHub => format!("https://{}/api/v3", account.host),
-        Forge::Forgejo | Forge::Gitea => format!("https://{}/api/v1", account.host),
+        Forge::Gitea => format!("https://{}/api/v1", account.host),
     };
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(30)))

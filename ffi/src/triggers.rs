@@ -1043,7 +1043,7 @@ mod tests {
         refresh(&core, 1, &[]);
         let second = core
             .database()
-            .add_account(Forge::Forgejo, "git.example.com", "sam", TokenSource::Gh)
+            .add_account(Forge::Gitea, "git.example.com", "sam", TokenSource::Gh)
             .unwrap();
         let of_second = |number| Pull {
             account: second,
@@ -1058,7 +1058,7 @@ mod tests {
         core.remove_account(second).unwrap();
         let again = core
             .database()
-            .add_account(Forge::Forgejo, "other.example.com", "sam", TokenSource::Gh)
+            .add_account(Forge::Gitea, "other.example.com", "sam", TokenSource::Gh)
             .unwrap();
         assert_eq!(again, second);
         refresh(&core, again, &[of_second(8), of_second(9)]);
